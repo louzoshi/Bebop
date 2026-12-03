@@ -9,67 +9,114 @@ namespace TrustFinance.App.Components.Shared;
 /// two lists in step, the stylesheet's <c>:root</c> block is generated from this one by
 /// <see cref="CssTokens"/> and emitted in the document head.
 ///
-/// Income is blue and expense red on purpose: that pair survives red-green colour
-/// blindness, and the +/− sign carries the meaning for anyone the colour fails.
+/// The values follow Apple's system colours (systemBlue, systemGreen, systemRed, the
+/// grouped backgrounds and separators), so the app reads like Wallet or Stocks. Where a
+/// system colour is too light to pass WCAG AA as small text, there are two tokens: the
+/// vivid one for fills and chart marks, and a darker (light theme) or lighter (dark
+/// theme) "strong" one for text. Income is green and expense red, as in Stocks; the
+/// +/− sign on every amount carries the meaning for anyone the colour fails.
 /// </summary>
 public sealed record ChartPalette
 {
+    /// <summary>Grouped background behind the cards (systemGroupedBackground).</summary>
     public required string Page { get; init; }
+    /// <summary>Cards and grouped rows (secondarySystemGroupedBackground).</summary>
     public required string Surface { get; init; }
+    /// <summary>Raised surfaces over a card: popovers, the selected segment of a segmented control.</summary>
+    public required string Elevated { get; init; }
+    /// <summary>Translucent sidebar and toolbar material; blurred over what scrolls beneath.</summary>
+    public required string Material { get; init; }
+    /// <summary>Input wells, segmented-control tracks, progress tracks (tertiarySystemFill).</summary>
+    public required string Fill { get; init; }
+    /// <summary>Selected row in the sidebar, like Finder's selection pill.</summary>
+    public required string Selection { get; init; }
     public required string TextPrimary { get; init; }
     public required string Secondary { get; init; }
     public required string Muted { get; init; }
     public required string Grid { get; init; }
     public required string Axis { get; init; }
+    /// <summary>Hairline separator.</summary>
     public required string Border { get; init; }
     public required string HoverWash { get; init; }
+    /// <summary>Card shadow: barely there in light, none in dark, where surfaces separate by tone.</summary>
+    public required string Shadow { get; init; }
+    /// <summary>Tint colour: buttons, focus rings, the active control.</summary>
+    public required string Accent { get; init; }
+    /// <summary>The tint as text (links, tinted buttons): AA on both page and card.</summary>
+    public required string AccentStrong { get; init; }
+    /// <summary>Income as a fill or chart mark.</summary>
     public required string Income { get; init; }
+    /// <summary>Income as text.</summary>
     public required string IncomeStrong { get; init; }
+    /// <summary>Expense as a fill (badges, bars, the notification dot).</summary>
     public required string Expense { get; init; }
+    /// <summary>Expense as text.</summary>
+    public required string ExpenseStrong { get; init; }
+    public required string Warning { get; init; }
     public required bool Dark { get; init; }
 
     /// <summary>
     /// Series colours for charts with no inherent order, such as the allocation donut.
-    /// Chosen to stay apart for the common colour-vision deficiencies: no red/green pair
-    /// carries meaning on its own, and each step also differs in lightness, so the set
-    /// survives greyscale.
+    /// Drawn from Apple's system hues, then nudged until the dataviz palette validator
+    /// passed every check against the card surface: lightness band, chroma floor,
+    /// adjacent-pair separation under protan/deutan/tritan simulation, and 3:1 against
+    /// the surface. Green and pink are kept apart because they collapse under
+    /// deuteranopia. Order matters; assign in sequence, never cycle.
     /// </summary>
     public required IReadOnlyList<string> Categorical { get; init; }
 
     public static readonly ChartPalette Light = new()
     {
-        Page = "#f9f9f7",
-        Surface = "#fcfcfb",
-        TextPrimary = "#0b0b0b",
-        Secondary = "#52514e",
-        Muted = "#898781",
-        Grid = "#e1e0d9",
-        Axis = "#c3c2b7",
-        Border = "rgba(11, 11, 11, 0.1)",
-        HoverWash = "rgba(11, 11, 11, 0.04)",
-        Income = "#2a78d6",
-        IncomeStrong = "#1c5cab",
-        Expense = "#d03b3b",
+        Page = "#f2f2f7",
+        Surface = "#ffffff",
+        Elevated = "#ffffff",
+        Material = "rgba(236, 236, 241, 0.72)",
+        Fill = "rgba(118, 118, 128, 0.12)",
+        Selection = "rgba(0, 0, 0, 0.08)",
+        TextPrimary = "#000000",
+        Secondary = "#3c3c43",
+        Muted = "#6e6e73",
+        Grid = "#e5e5ea",
+        Axis = "#c7c7cc",
+        Border = "rgba(60, 60, 67, 0.16)",
+        HoverWash = "rgba(120, 120, 128, 0.08)",
+        Shadow = "0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 14px rgba(0, 0, 0, 0.04)",
+        Accent = "#007aff",
+        AccentStrong = "#0066cc",
+        Income = "#34c759",
+        IncomeStrong = "#1f7a35",
+        Expense = "#ff3b30",
+        ExpenseStrong = "#d70015",
+        Warning = "#ff9500",
         Dark = false,
-        Categorical = ["#2a78d6", "#d98324", "#2e8b78", "#8256b5", "#b5566e", "#6b7a8f"]
+        Categorical = ["#007aff", "#d97a00", "#af52de", "#2e9e68", "#5856d6", "#d9466b"]
     };
 
     public static readonly ChartPalette DarkTheme = new()
     {
-        Page = "#0d0d0d",
-        Surface = "#1a1a19",
+        Page = "#000000",
+        Surface = "#1c1c1e",
+        Elevated = "#2c2c2e",
+        Material = "rgba(30, 30, 32, 0.72)",
+        Fill = "rgba(118, 118, 128, 0.24)",
+        Selection = "rgba(255, 255, 255, 0.1)",
         TextPrimary = "#ffffff",
-        Secondary = "#c3c2b7",
-        Muted = "#898781",
-        Grid = "#2c2c2a",
-        Axis = "#383835",
-        Border = "rgba(255, 255, 255, 0.1)",
-        HoverWash = "rgba(255, 255, 255, 0.06)",
-        Income = "#3987e5",
-        IncomeStrong = "#6da7ec",
-        Expense = "#e66767",
+        Secondary = "#aeaeb2",
+        Muted = "#98989d",
+        Grid = "#38383a",
+        Axis = "#48484a",
+        Border = "rgba(84, 84, 88, 0.6)",
+        HoverWash = "rgba(120, 120, 128, 0.16)",
+        Shadow = "none",
+        Accent = "#0a84ff",
+        AccentStrong = "#409cff",
+        Income = "#30d158",
+        IncomeStrong = "#30d158",
+        Expense = "#ff453a",
+        ExpenseStrong = "#ff6961",
+        Warning = "#ff9f0a",
         Dark = true,
-        Categorical = ["#3987e5", "#e5a04b", "#45a795", "#a077d1", "#d1798f", "#8f9cad"]
+        Categorical = ["#0a84ff", "#db860a", "#bf5af2", "#25a84a", "#6e6cf0", "#ee5577"]
     };
 
     public static ChartPalette For(bool dark) => dark ? DarkTheme : Light;
@@ -83,12 +130,18 @@ public sealed record ChartPalette
         Light.CssBlock(":root") + Environment.NewLine + Environment.NewLine +
         DarkTheme.CssBlock(":root[data-theme=\"dark\"]");
 
+    // --series-1 and --series-1-strong are the accent. App.razor layers the user's chosen
+    // accent over exactly those two names, so anything tinted in app.css derives from them.
     private string CssBlock(string selector) => $$"""
         {{selector}} {
           color-scheme: {{(Dark ? "dark" : "light")}};
 
           --page: {{Page}};
           --surface-1: {{Surface}};
+          --surface-2: {{Elevated}};
+          --material: {{Material}};
+          --fill: {{Fill}};
+          --selection: {{Selection}};
           --text-primary: {{TextPrimary}};
           --text-secondary: {{Secondary}};
           --text-muted: {{Muted}};
@@ -96,13 +149,18 @@ public sealed record ChartPalette
           --axis: {{Axis}};
           --border: {{Border}};
           --hover-wash: {{HoverWash}};
+          --shadow-card: {{Shadow}};
 
-          --series-1: {{Income}};
-          --series-1-strong: {{IncomeStrong}};
-          --danger: {{Expense}};
+          --series-1: {{Accent}};
+          --series-1-strong: {{AccentStrong}};
+          --danger: {{ExpenseStrong}};
+          --danger-fill: {{Expense}};
+          --warning: {{Warning}};
 
-          --color-income: var(--series-1);
-          --color-expense: var(--danger);
+          --color-income: {{IncomeStrong}};
+          --color-income-fill: {{Income}};
+          --color-expense: {{ExpenseStrong}};
+          --color-expense-fill: {{Expense}};
         }
         """;
 
@@ -121,12 +179,13 @@ public sealed record ChartPalette
             Background = "transparent",
             Animations = new Animations { Enabled = false },
             FontFamily = "inherit",
-            ForeColor = Secondary
+            ForeColor = Muted
         },
         Theme = new Theme { Mode = Dark ? Mode.Dark : Mode.Light },
         Grid = new Grid
         {
             BorderColor = Grid,
+            StrokeDashArray = 0,
             Xaxis = new GridXAxis { Lines = new Lines { Show = false } }
         },
         DataLabels = new DataLabels { Enabled = false },
