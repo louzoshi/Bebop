@@ -3,10 +3,11 @@
 @inject RecurrenceService Recurrences
 @inject CategoryService Categories
 @inject AccountService Accounts
+@inject FreelanceService Freelance
 @inject CurrentUser CurrentUser
 @inject TimeProvider Clock
 
-<PageTitle>Lançamentos · Trust Finance</PageTitle>
+<PageTitle>Lançamentos · Bebop</PageTitle>
 
 <div class="page-header">
     <div>
@@ -229,15 +230,27 @@
                             else
                             {
                                 <span class="badge @(income ? "badge-income" : "badge-expense")">@(income ? "Receita" : "Despesa")</span>
+                                @if (_freelanceByIncome.ContainsKey(t.Id))
+                                {
+                                    <span class="badge badge-muted">Freela</span>
+                                }
                             }
                         </td>
                         <td data-label="Valor" class="num sensitive @(income ? "text-income" : "text-expense")">@Money.Signed(t.Amount, t.Type)</td>
                         <td class="actions">
-                            @if (!t.IsTransfer)
+                            @if (_freelanceByIncome.TryGetValue(t.Id, out var job))
+                            {
+                                @* Deleting only the row would leave the job "paid" with no money behind it. *@
+                                <ConfirmButton Message="@($"Desfazer o pagamento do freela \"{job.Title}\"? O recebimento sai dos lançamentos e o trabalho volta para Entregue.")"
+                                               OnConfirmed="() => UndoFreelanceAsync(job)">
+                                    Desfazer pagamento
+                                </ConfirmButton>
+                            }
+                            else if (!t.IsTransfer)
                             {
                                 <button type="button" class="btn-ghost" @onclick="() => StartEdit(t)">Editar</button>
                             }
-                            <ConfirmButton Message="@(t.IsTransfer ? "Excluir a transferência (os dois lados)?" : $"Excluir \"{t.Description}\"?")" OnConfirmed="() => DeleteAsync(t)">
+                            <ConfirmButton Message="@DeleteMessage(t)" OnConfirmed="() => DeleteAsync(t)">
                                 Excluir
                             </ConfirmButton>
                         </td>
@@ -285,6 +298,7 @@
         _accounts = await Accounts.GetAllAsync(_userId);
         _accountNames = _accounts.ToDictionary(a => a.Id, a => a.Name);
         _form = TransactionForm.Empty(Today, DefaultAccountId);
+        await Categories.EnsureDefaultsAsync(_userId);
         _categories = await Categories.GetAllAsync(_userId);
         _categoryNames = _categories.ToDictionary(c => c.Id, c => c.Name);
 
@@ -298,6 +312,7 @@
     private async Task LoadAsync()
     {
         _transactions = await Transactions.GetAsync(_userId, CurrentPeriod, _accountFilter);
+        _freelanceByIncome = await Freelance.GetByIncomeAsync(_userId);
 
         // Transfers are neither, so the strip reads as earned / spent / kept.
         _income = _transactions.Where(t => t.Type == TransactionType.Income && !t.IsTransfer).Sum(t => t.Amount);
@@ -457,6 +472,25 @@
         _form = TransactionForm.Empty(Today, DefaultAccountId);
         _pasted = string.Empty;
         _pasteMessage = null;
+    }
+
+    private Dictionary<int, FreelanceJob> _freelanceByIncome = new();
+
+    private string DeleteMessage(Transaction t)
+    {
+        if (t.IsTransfer)
+            return "Excluir a transferência (os dois lados)?";
+        if (_freelanceByIncome.TryGetValue(t.Id, out var job))
+            return $"Este recebimento veio do freela \"{job.Title}\" ({job.Client}). Excluir só o lançamento deixa o trabalho como pago sem recebimento — o certo costuma ser \"Desfazer pagamento\". Excluir mesmo assim?";
+        return $"Excluir \"{t.Description}\"?";
+    }
+
+    private async Task UndoFreelanceAsync(FreelanceJob job)
+    {
+        var result = await Freelance.UndoPaymentAsync(job.Id, _userId);
+        _listErrors = result.Messages;
+        if (result.Success)
+            await LoadAsync();
     }
 
     private async Task DeleteAsync(Transaction transaction)

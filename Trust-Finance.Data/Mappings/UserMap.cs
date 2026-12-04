@@ -13,6 +13,7 @@ public class UserMap : IEntityTypeConfiguration<User>
         builder.Property(u => u.Name).IsRequired().HasMaxLength(100);
         builder.Property(u => u.Email).IsRequired().HasMaxLength(100);
         builder.Property(u => u.PasswordHash).IsRequired().HasMaxLength(200);
+        builder.Property(u => u.SecurityStamp).IsRequired().HasMaxLength(64);
 
         // Sign-in looks users up by email; the unique index also backs the
         // "email already registered" rule at the database level.

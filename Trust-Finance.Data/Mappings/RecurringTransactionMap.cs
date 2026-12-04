@@ -23,7 +23,7 @@ public class RecurringTransactionMap : IEntityTypeConfiguration<RecurringTransac
         builder.HasOne(r => r.Category)
             .WithMany()
             .HasForeignKey(r => r.CategoryId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne(r => r.Account)
             .WithMany()

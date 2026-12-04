@@ -41,6 +41,18 @@ public class TransactionService(IDbContextFactory<TrustFinanceDbContext> factory
             .ToListAsync();
     }
 
+    /// <summary>The category of the user's most recent non-transfer entry of this type, if any.</summary>
+    public async Task<int?> LastCategoryAsync(int userId, TransactionType type)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.Transactions
+            .AsNoTracking()
+            .Where(t => t.UserId == userId && t.Type == type && t.TransferId == null)
+            .OrderByDescending(t => t.Id)
+            .Select(t => (int?)t.CategoryId)
+            .FirstOrDefaultAsync();
+    }
+
     public async Task<Transaction?> GetByIdAsync(int id, int userId)
     {
         await using var db = await factory.CreateDbContextAsync();

@@ -23,6 +23,7 @@ public class PageTests(TrustFinanceApp app) : IClassFixture<TrustFinanceApp>
     [InlineData("/impostos")]
     [InlineData("/mercado")]
     [InlineData("/metas")]
+    [InlineData("/freelas")]
     [InlineData("/configuracoes")]
     [InlineData("/perfil")]
     [InlineData("/auditoria")]
@@ -33,7 +34,7 @@ public class PageTests(TrustFinanceApp app) : IClassFixture<TrustFinanceApp>
         response.StatusCode.Should().Be(HttpStatusCode.OK, "{0} must render", path);
 
         var html = await response.Content.ReadAsStringAsync();
-        html.Should().Contain("Trust Finance");
+        html.Should().Contain("Bebop");
         html.Should().NotContain("An unhandled error has occurred");
     }
 
@@ -45,6 +46,15 @@ public class PageTests(TrustFinanceApp app) : IClassFixture<TrustFinanceApp>
         var html = await app.CreatePlainClient().GetStringAsync("/");
 
         Html.Text(html).Should().Contain("Vamos começar");
+    }
+
+    [Fact]
+    public async Task The_Dashboard_Should_Lead_With_The_Quick_Entry_Form()
+    {
+        var html = await app.CreatePlainClient().GetStringAsync("/");
+
+        Html.Text(html).Should().Contain("Adicionar gasto");
+        html.Should().Contain("inputmode=\"decimal\"", "the phone keyboard must open on digits");
     }
 
     [Fact]

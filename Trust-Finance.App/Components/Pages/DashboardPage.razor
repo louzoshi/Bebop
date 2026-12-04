@@ -5,6 +5,8 @@
 @inject InvestmentService Investments
 @inject FixedIncomeService FixedIncome
 @inject BudgetService Budgets
+@inject FreelanceService Freelance
+@inject SavingsGoalService SavingsGoals
 @inject CurrentUser CurrentUser
 @inject ThemeState Theme
 @inject TimeProvider Clock
@@ -12,7 +14,21 @@
 @inject NavigationManager Navigation
 @implements IDisposable
 
-<PageTitle>Visão geral · Trust Finance</PageTitle>
+<PageTitle>Visão geral · Bebop</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Visão geral</h1>
+        <p class="page-subtitle">@_monthLabel</p>
+    </div>
+</div>
+
+@* Outside the branches below on purpose: the first entry turns the empty state into the
+   full dashboard, and the form must survive that to keep its confirmation on screen. *@
+@if (_ready)
+{
+    <QuickAdd OnSaved="LoadAsync" />
+}
 
 @if (_summary is null)
 {
@@ -23,24 +39,17 @@ else if (_empty)
     <div class="empty-state card">
         <h2>Vamos começar</h2>
         <p>
-            Registre o primeiro lançamento para ver saldo, receitas contra despesas e para
-            onde o dinheiro está indo. Se você já investe, cadastre suas posições na carteira.
+            Registre acima o seu primeiro gasto ou recebimento para ver o saldo, receitas
+            contra despesas e para onde o dinheiro está indo. Se você já investe, cadastre
+            suas posições na carteira.
         </p>
         <div class="form-actions">
-            <a class="btn-primary" href="lancamentos">Adicionar lançamento</a>
             <a class="btn-soft" href="carteira">Registrar investimento</a>
         </div>
     </div>
 }
 else
 {
-    <div class="page-header">
-        <div>
-            <h1 class="page-title">Visão geral</h1>
-            <p class="page-subtitle">@_monthLabel</p>
-        </div>
-    </div>
-
     <div class="stat-row">
         <StatTile Label="Patrimônio total" Value="@Money.Format(_netWorth)" Sensitive
                   Hint="@NetWorthHint" />
@@ -74,6 +83,74 @@ else
             }
         </section>
     </div>
+
+    @if (_jobs.Count > 0 || _goals.Count > 0)
+    {
+        <div class="split-grid">
+            @if (_jobs.Count > 0)
+            {
+                <section class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">Freelas</h2>
+                        <a href="freelas" class="card-link">Ver todos</a>
+                    </div>
+                    <div class="progress-head">
+                        <span class="text-muted">A receber</span>
+                        <span class="sensitive text-income">@Money.Format(_freelance.ToReceive)</span>
+                    </div>
+                    <div class="progress-head">
+                        <span class="text-muted">Em andamento</span>
+                        <span class="sensitive">@Money.Format(_freelance.InProgress)</span>
+                    </div>
+                    <div class="progress-head">
+                        <span class="text-muted">Recebido no ano</span>
+                        <span class="sensitive">@Money.Format(_freelance.ReceivedThisYear)</span>
+                    </div>
+                    @if (_freelance.Late > 0)
+                    {
+                        <div class="progress-head">
+                            <span class="text-expense">@_freelance.Late @(_freelance.Late == 1 ? "trabalho atrasado" : "trabalhos atrasados")</span>
+                        </div>
+                    }
+                </section>
+            }
+
+            @if (_goals.Count > 0)
+            {
+                <section class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">Objetivos</h2>
+                        <a href="metas" class="card-link">Ver todos</a>
+                    </div>
+                    @foreach (var view in _goals.Take(3))
+                    {
+                        <div class="progress-row">
+                            <div class="progress-head">
+                                <span>@view.Goal.Name</span>
+                                <span class="sensitive text-muted">
+                                    @if (view.Plan.IsReached)
+                                    {
+                                        <text>alcançado</text>
+                                    }
+                                    else if (view.Plan.NeededPerMonth is { } need)
+                                    {
+                                        <text>@Money.Format(need)/mês</text>
+                                    }
+                                    else
+                                    {
+                                        <text>faltam @Money.Format(view.Plan.Remaining)</text>
+                                    }
+                                </span>
+                            </div>
+                            <div class="progress">
+                                <div class="progress-bar @(view.Plan.OnTrack == false ? "near" : "")" style="width: @Width(view.Plan.Percent)"></div>
+                            </div>
+                        </div>
+                    }
+                </section>
+            }
+        </div>
+    }
 
     <div class="split-grid">
         @if (_portfolio is not null && !_portfolio.IsEmpty)
@@ -185,6 +262,9 @@ else
     private decimal _fixed;
     private decimal _netWorth;
     private FixedIncomeBook? _fixedIncome;
+    private List<FreelanceJob> _jobs = [];
+    private FreelanceSummary _freelance = new(0, 0, 0, 0);
+    private List<GoalView> _goals = [];
 
     private string NetWorthHint
     {
@@ -215,6 +295,15 @@ else
             }
         }
 
+        _monthLabel = Clock.GetLocalNow().ToString("MMMM 'de' yyyy");
+        _ready = true;
+        await LoadAsync();
+    }
+
+    private bool _ready;
+
+    private async Task LoadAsync()
+    {
         var userId = await CurrentUser.IdAsync();
         await Recurrences.PostDueAsync(userId);
 
@@ -224,7 +313,6 @@ else
         _categoryNames = categories.ToDictionary(c => c.Id, c => c.Name);
 
         var today = DateOnly.FromDateTime(Clock.GetLocalNow().DateTime);
-        _monthLabel = Clock.GetLocalNow().ToString("MMMM 'de' yyyy");
         _summary = MonthlyFlow.Summarize(transactions, _categoryNames, today, Labels);
 
         // Cash is the whole ledger, not the month: it is what is actually on hand.
@@ -242,6 +330,10 @@ else
         _netWorth = _cash + _invested + _fixed;
 
         _budgets = await Budgets.GetStatusAsync(userId);
+
+        _jobs = await Freelance.GetAllAsync(userId);
+        _freelance = FreelanceSummary.From(_jobs, today);
+        (_goals, _) = await SavingsGoals.GetPlansAsync(userId);
 
         // The dashboard only has nothing to say when every ledger is empty.
         _empty = transactions.Count == 0 && _portfolio.IsEmpty && _fixedIncome.IsEmpty;

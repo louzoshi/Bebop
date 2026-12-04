@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using TrustFinance.App;
 using TrustFinance.App.Services;
 using TrustFinance.Domain.Entities;
@@ -176,14 +177,88 @@ public class TransactionServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Deleting_A_Category_Should_Delete_Its_Transactions()
+    public async Task Deleting_A_Category_With_Transactions_Should_Be_Refused()
     {
         var category = await _db.AddCategoryAsync(_db.Ada);
         await _service.CreateAsync(Tx(category.Id, _db.Ada));
 
         var categories = new CategoryService(_db);
-        (await categories.DeleteAsync(category.Id, _db.Ada)).Success.Should().BeTrue();
+        var result = await categories.DeleteAsync(category.Id, _db.Ada);
 
-        (await _service.GetAllAsync(_db.Ada)).Should().BeEmpty("the cascade is enforced by the database");
+        result.Failed.Should().BeTrue();
+        result.Messages.Should().ContainSingle().Which.Should().Contain("mova os lançamentos");
+        (await _service.GetAllAsync(_db.Ada)).Should().ContainSingle("history is never deleted with its category");
+    }
+
+    [Fact]
+    public async Task The_Database_Should_Refuse_To_Cascade_A_Category_Into_Its_Transactions()
+    {
+        var category = await _db.AddCategoryAsync(_db.Ada);
+        await _service.CreateAsync(Tx(category.Id, _db.Ada));
+
+        await using var db = _db.CreateDbContext();
+        db.Categories.Remove(await db.Categories.SingleAsync(c => c.Id == category.Id));
+
+        await FluentActions.Awaiting(() => db.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
+    }
+}
+
+public class LastCategoryTests : IDisposable
+{
+    private readonly SqliteDatabase _db = new();
+    private readonly TransactionService _service;
+
+    public LastCategoryTests() => _service = new TransactionService(_db);
+
+    public void Dispose() => _db.Dispose();
+
+    [Fact]
+    public async Task Should_Be_Null_With_No_Entries()
+    {
+        (await _service.LastCategoryAsync(_db.Ada, TransactionType.Expense)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_Follow_The_Type_And_The_Most_Recent_Entry()
+    {
+        var food = await _db.AddCategoryAsync(_db.Ada, "Alimentação");
+        var market = await _db.AddCategoryAsync(_db.Ada, "Mercado");
+        var salary = await _db.AddCategoryAsync(_db.Ada, "Salário");
+
+        await _db.AddTransactionAsync(_db.Ada, food.Id);
+        await _db.AddTransactionAsync(_db.Ada, salary.Id, type: TransactionType.Income);
+        await _db.AddTransactionAsync(_db.Ada, market.Id);
+
+        (await _service.LastCategoryAsync(_db.Ada, TransactionType.Expense)).Should().Be(market.Id);
+        (await _service.LastCategoryAsync(_db.Ada, TransactionType.Income)).Should().Be(salary.Id);
+    }
+
+    [Fact]
+    public async Task A_Recent_Transfer_Should_Not_Change_The_Suggestion()
+    {
+        var market = await _db.AddCategoryAsync(_db.Ada, "Mercado");
+        var moves = await _db.AddCategoryAsync(_db.Ada, "Transferências");
+        var savings = new Account("Poupança", AccountKind.Savings, _db.Ada);
+        await using (var db = _db.CreateDbContext())
+        {
+            db.Accounts.Add(savings);
+            await db.SaveChangesAsync();
+        }
+
+        await _db.AddTransactionAsync(_db.Ada, market.Id);
+        var (outgoing, incoming) = Transaction.Transfer("Guardar", 50m, new DateOnly(2026, 9, 11), moves.Id, _db.AdaAccount, savings.Id, _db.Ada);
+        (await _service.CreateTransferAsync(outgoing, incoming)).Success.Should().BeTrue();
+
+        (await _service.LastCategoryAsync(_db.Ada, TransactionType.Expense)).Should().Be(market.Id);
+        (await _service.LastCategoryAsync(_db.Ada, TransactionType.Income)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Should_Not_See_Other_Users()
+    {
+        var bobs = await _db.AddCategoryAsync(_db.Bob);
+        await _db.AddTransactionAsync(_db.Bob, bobs.Id);
+
+        (await _service.LastCategoryAsync(_db.Ada, TransactionType.Expense)).Should().BeNull();
     }
 }

@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Components.Authorization;
 using ApexCharts;
 using System.Globalization;
 using Microsoft.AspNetCore.Authentication;
@@ -17,12 +18,32 @@ var culture = CultureInfo.GetCultureInfo("pt-BR");
 CultureInfo.DefaultThreadCurrentCulture = culture;
 CultureInfo.DefaultThreadCurrentUICulture = culture;
 
+// "TrustFinance admin …": the local account command (bebop-admin). Runs and exits
+// before any web host exists — no port, no logging, just the database.
+if (args is ["admin", .. var adminArgs])
+{
+    Environment.ExitCode = await TrustFinance.App.AdminCli.RunAsync(adminArgs);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
+
+// Every SQL statement at Information level floods the journal of an installed app and
+// writes descriptions into it. Outside development, EF only speaks up when something is wrong.
+if (!builder.Environment.IsDevelopment())
+    builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
 
 // The database is a single SQLite file in the user's profile. A connection string in
 // configuration overrides it, which is how tests and unusual installs point elsewhere.
-var databasePath = builder.Configuration.GetConnectionString("Default")
-    ?? DatabaseLocation.ConnectionString(DatabaseLocation.DefaultPath());
+// Without one, the folder is resolved once here (Bebop, or the pre-rename one) and kept
+// for the log and the on-screen notice below.
+var configuredDatabase = builder.Configuration.GetConnectionString("Default");
+var dataFolder = configuredDatabase is null ? DatabaseLocation.ResolveDefault() : null;
+if (dataFolder is not null)
+    Directory.CreateDirectory(dataFolder.Directory);
+var databasePath = configuredDatabase
+    ?? DatabaseLocation.ConnectionString(Path.Combine(dataFolder!.Directory, DatabaseLocation.FileName));
+builder.Services.AddSingleton(new DataFolderNotice(dataFolder?.Notice));
 
 // A factory rather than a scoped DbContext: in Blazor Server a scope lives as long as
 // the circuit, so one shared context would accumulate tracked entities and could be
@@ -40,7 +61,7 @@ builder.Services.AddDbContextFactory<TrustFinanceDbContext>(options =>
 var keyRing = Path.Combine(
     Path.GetDirectoryName(new SqliteConnectionStringBuilder(databasePath).DataSource) is { Length: > 0 } directory
         ? directory
-        : DatabaseLocation.DefaultDirectory(),
+        : dataFolder?.Directory ?? DatabaseLocation.DefaultDirectory(),
     "keys");
 Directory.CreateDirectory(keyRing);
 
@@ -73,6 +94,8 @@ builder.Services.AddScoped<AlertService>();
 builder.Services.AddScoped<BudgetService>();
 builder.Services.AddScoped<NotificationService>();
 builder.Services.AddScoped<AuditService>();
+builder.Services.AddScoped<FreelanceService>();
+builder.Services.AddScoped<SavingsGoalService>();
 builder.Services.AddScoped<MarketData>();
 builder.Services.AddMemoryCache();
 
@@ -105,8 +128,24 @@ var authentication = builder.Services
     {
         options.Cookie.Name = "tf.auth";
         options.LoginPath = "/login";
-        options.ExpireTimeSpan = TimeSpan.FromDays(30);
-        options.SlidingExpiration = true;
+        // A fixed week: signing in once lasts seven days and is never silently extended, so
+        // a cookie left on some machine dies on schedule. Validated locally on every
+        // request — the week needs no internet. See ExternalAuth.SignInAsync.
+        options.ExpireTimeSpan = ExternalAuth.SessionLength;
+        options.SlidingExpiration = false;
+
+        // Every request: is this session's stamp still the user's? A new password, a
+        // provider disconnected or "sair de todos os dispositivos" changes it, and every
+        // cookie issued before stops working here — on any machine.
+        options.Events.OnValidatePrincipal = async context =>
+        {
+            var accounts = context.HttpContext.RequestServices.GetRequiredService<UserAccountService>();
+            if (context.Principal is null || !await accounts.IsSessionCurrentAsync(context.Principal))
+            {
+                context.RejectPrincipal();
+                await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            }
+        };
 
         // Script must not be able to read the session, a cross-site form post must not be
         // able to ride it, and outside development it must never travel in clear text.
@@ -117,11 +156,19 @@ var authentication = builder.Services
             : CookieSecurePolicy.Always;
     });
 
+// Google and GitHub, each only when its keys are configured (~/.config/bebop/oauth.env
+// on an installed app). Without keys the provider is not registered and its button never shows.
+builder.Services.AddSingleton(ExternalAuth.Register(authentication, builder.Configuration));
+builder.Services.AddScoped<ExternalLoginService>();
+var registration = new RegistrationPolicy(builder.Configuration.GetValue("Auth:AllowRegistration", false));
+builder.Services.AddSingleton(registration);
+
 if (bypass.Enabled)
     authentication.AddScheme<AuthenticationSchemeOptions, BypassAuthenticationHandler>(AuthBypass.SchemeName, null);
 
 builder.Services.AddAuthorization();
 builder.Services.AddCascadingAuthenticationState();
+builder.Services.AddScoped<AuthenticationStateProvider, SessionRevalidator>();
 
 // What a platform health check reads to decide the process is serving, and what a deploy
 // waits for before it sends traffic to a new machine.
@@ -134,12 +181,22 @@ builder.Services.AddRazorComponents()
 
 var app = builder.Build();
 
+if (dataFolder?.UsesLegacy == true)
+    app.Logger.LogWarning("Using the legacy data folder {Folder}: run scripts/install-linux.sh to move it to Bebop", dataFolder.Directory);
+if (dataFolder?.IgnoredLegacy is { } ignoredLegacy)
+    app.Logger.LogWarning("Both {Current} and the legacy {Legacy} hold a database; using {Current}", dataFolder.Directory, ignoredLegacy, dataFolder.Directory);
+
 // The schema is applied on every start: a fresh install gets its tables, an upgrade
 // gets its new columns, and nobody has to know what a migration is.
 using (var scope = app.Services.CreateScope())
 {
     var factory = scope.ServiceProvider.GetRequiredService<IDbContextFactory<TrustFinanceDbContext>>();
     await using var db = await factory.CreateDbContextAsync();
+    // Before a migration rewrites tables, a snapshot beside the database: the one copy of
+    // someone's finances is never changed without a way back.
+    if (await MigrationBackup.BeforeMigratingAsync(db, TimeProvider.System.GetLocalNow()) is { } backup)
+        app.Logger.LogWarning("Pending migrations: database backed up to {Backup}", backup);
+
     await db.Database.MigrateAsync();
     app.Logger.LogInformation("Database: {DataSource}", db.Database.GetDbConnection().DataSource);
 
@@ -181,6 +238,27 @@ if (!app.Environment.IsDevelopment())
 }
 app.UseStatusCodePagesWithReExecute("/nao-encontrado", createScopeForStatusCodePages: true);
 
+// With sign-up closed the page does not exist: a 404 for the GET and for the form post,
+// before routing ever reaches the component. Decided per request: it is open during first
+// setup and closes by itself once the first real account exists.
+app.Use(async (context, next) =>
+{
+    var path = context.Request.Path.Value?.TrimEnd('/') ?? string.Empty;
+    if (path.Equals(RegistrationPolicy.Path, StringComparison.OrdinalIgnoreCase)
+        && !await registration.IsOpenAsync(context.RequestServices.GetRequiredService<UserAccountService>()))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+
+        // A GET gets the friendly "not found" page. A form post re-executed into that
+        // page would trip its antiforgery check and turn into a 400; a bare 404 is the truth.
+        if (!HttpMethods.IsGet(context.Request.Method)
+            && context.Features.Get<Microsoft.AspNetCore.Diagnostics.IStatusCodePagesFeature>() is { } pages)
+            pages.Enabled = false;
+        return;
+    }
+    await next();
+});
+
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
@@ -190,6 +268,7 @@ app.UseAntiforgery();
 app.MapHealthChecks("/health").AllowAnonymous();
 
 app.MapStaticAssets();
+ExternalAuth.MapEndpoints(app);
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode()
     .RequireAuthorization();
@@ -199,7 +278,7 @@ app.MapRazorComponents<App>()
 app.MapPost("/sair", async (HttpContext context) =>
 {
     await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-    return Results.LocalRedirect("/login");
+    return Results.LocalRedirect("/login?externo=ate-logo");
 });
 
 app.Lifetime.ApplicationStarted.Register(() =>
@@ -210,7 +289,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
 
     // Kestrel reports the wildcard it bound to, which is not something a browser can open.
     url = url.Replace("0.0.0.0", "localhost").Replace("[::]", "localhost").Replace("127.0.0.1", "localhost");
-    app.Logger.LogInformation("Trust Finance is running at {Url}", url);
+    app.Logger.LogInformation("Bebop is running at {Url}", url);
 
     // Someone who double-clicked the executable is waiting for a window to appear — but
     // a container has no desktop to open one on, and the attempt only costs a warning.

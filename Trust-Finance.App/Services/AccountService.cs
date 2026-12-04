@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using TrustFinance.Data;
 using TrustFinance.Domain.Entities;
@@ -25,8 +26,19 @@ public class AccountService(IDbContextFactory<TrustFinanceDbContext> factory, Ti
 
         var checking = new Account(DefaultName, AccountKind.Checking, userId);
         db.Accounts.Add(checking);
-        await db.SaveChangesAsync();
-        return [checking];
+        try
+        {
+            await db.SaveChangesAsync();
+            return [checking];
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteErrorCode: 19 })
+        {
+            // Two screens opened at once on a new account both found none and both created
+            // the checking account; the unique (user, name) index let one through. Read
+            // back the one that won.
+            await using var fresh = await factory.CreateDbContextAsync();
+            return await Query(fresh, userId).ToListAsync();
+        }
     }
 
     public async Task<Account?> GetByIdAsync(int id, int userId)

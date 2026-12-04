@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using TrustFinance.App;
 using TrustFinance.App.Services;
 using TrustFinance.Domain.Entities;
@@ -148,13 +149,27 @@ public class RecurrenceServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task Deleting_A_Category_Should_Delete_Its_Recurrences()
+    public async Task Deleting_A_Category_Used_By_A_Recurrence_Should_Be_Refused()
     {
         var category = await _db.AddCategoryAsync(_db.Ada);
         await _service.CreateAsync(Salary(category.Id, _db.Ada, new DateOnly(2026, 9, 5)));
 
-        (await new CategoryService(_db).DeleteAsync(category.Id, _db.Ada)).Success.Should().BeTrue();
+        var result = await new CategoryService(_db).DeleteAsync(category.Id, _db.Ada);
 
-        (await _service.GetAllAsync(_db.Ada)).Should().BeEmpty();
+        result.Failed.Should().BeTrue();
+        result.Messages.Should().ContainSingle().Which.Should().Contain("recorrências");
+        (await _service.GetAllAsync(_db.Ada)).Should().ContainSingle("a recurrence is never deleted with its category");
+    }
+
+    [Fact]
+    public async Task The_Database_Should_Refuse_To_Cascade_A_Category_Into_Its_Recurrences()
+    {
+        var category = await _db.AddCategoryAsync(_db.Ada);
+        await _service.CreateAsync(Salary(category.Id, _db.Ada, new DateOnly(2026, 9, 5)));
+
+        await using var db = _db.CreateDbContext();
+        db.Categories.Remove(await db.Categories.SingleAsync(c => c.Id == category.Id));
+
+        await FluentActions.Awaiting(() => db.SaveChangesAsync()).Should().ThrowAsync<DbUpdateException>();
     }
 }

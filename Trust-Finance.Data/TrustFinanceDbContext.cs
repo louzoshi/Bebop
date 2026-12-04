@@ -24,6 +24,9 @@ public class TrustFinanceDbContext(DbContextOptions<TrustFinanceDbContext> optio
     public DbSet<Budget> Budgets => Set<Budget>();
     public DbSet<UserSettings> UserSettings => Set<UserSettings>();
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
+    public DbSet<FreelanceJob> FreelanceJobs => Set<FreelanceJob>();
+    public DbSet<SavingsGoal> SavingsGoals => Set<SavingsGoal>();
+    public DbSet<ExternalLogin> ExternalLogins => Set<ExternalLogin>();
 
     /// <summary>
     /// Stamps the audit trail. A property rather than a constructor dependency because the
@@ -54,6 +57,9 @@ public class TrustFinanceDbContext(DbContextOptions<TrustFinanceDbContext> optio
         modelBuilder.ApplyConfiguration(new BudgetMap());
         modelBuilder.ApplyConfiguration(new UserSettingsMap());
         modelBuilder.ApplyConfiguration(new AuditEntryMap());
+        modelBuilder.ApplyConfiguration(new FreelanceJobMap());
+        modelBuilder.ApplyConfiguration(new SavingsGoalMap());
+        modelBuilder.ApplyConfiguration(new ExternalLoginMap());
 
         base.OnModelCreating(modelBuilder);
     }

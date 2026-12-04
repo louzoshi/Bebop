@@ -235,6 +235,50 @@ a:hover {
   font-weight: 600;
 }
 
+/* "Mais": a Finder-style collapsible group with a disclosure chevron. */
+.nav-more {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-top: var(--space-3);
+}
+
+.nav-more > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  list-style: none;
+  cursor: pointer;
+  padding: var(--space-2) var(--space-3) var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-muted);
+  border-radius: var(--radius-sm);
+  user-select: none;
+}
+
+.nav-more > summary::-webkit-details-marker { display: none; }
+
+.nav-more > summary::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform var(--dur) var(--ease);
+}
+
+.nav-more[open] > summary::after { transform: rotate(45deg); }
+
+.nav-more > summary:hover { color: var(--text-primary); }
+
+.nav-more > summary:focus-visible {
+  outline: 2px solid var(--series-1);
+  outline-offset: 2px;
+}
+
 /* Icons wear the tint colour, as in the Settings and Finder sidebars. */
 .nav-icon {
   width: 18px;
@@ -1418,4 +1462,186 @@ input[type="color"] {
   .sidebar { background: var(--surface-1); backdrop-filter: none; }
   .topbar { background: var(--page); backdrop-filter: none; }
   .tray { background: var(--surface-2); backdrop-filter: none; }
+}
+
+/* ------------------------------------------------------------------ quick add */
+
+/* The form the app is opened for. The amount leads and reads large, like a payment
+   sheet; the rest sits in one row on a laptop and stacks on a phone. */
+.quick-add-form {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(200px, 2fr) minmax(150px, 1fr) minmax(140px, 1fr) auto;
+  gap: var(--space-3);
+  align-items: end;
+}
+
+.quick-add-amount input {
+  font-size: var(--text-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.quick-add-date-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.btn-inline {
+  padding: 0 var(--space-1);
+  min-height: 0;
+  height: auto;
+  font-size: var(--text-sm);
+}
+
+.quick-add-future {
+  margin-top: var(--space-3);
+  color: var(--warning);
+}
+
+.quick-add-confirmation {
+  margin-top: var(--space-3);
+  color: var(--color-income);
+}
+
+@media (max-width: 900px) {
+  .quick-add-form {
+    grid-template-columns: 1fr 1fr;
+  }
+  .quick-add-amount,
+  .quick-add-description,
+  .quick-add-form .form-actions {
+    grid-column: 1 / -1;
+  }
+  .quick-add-form .btn-primary {
+    width: 100%;
+  }
+}
+
+/* ------------------------------------------------------------------ savings goals */
+
+.goal-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  margin-top: var(--space-4);
+}
+
+.goal + .goal {
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border);
+}
+
+.goal .progress { margin: var(--space-2) 0; }
+
+.goal-plan {
+  margin: 0 0 var(--space-3);
+  color: var(--text-secondary, var(--text-muted));
+  font-size: var(--text-sm);
+}
+
+.goal-deposit-input { max-width: 140px; }
+
+.goal-total {
+  margin: var(--space-3) 0 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--hover-wash);
+  font-size: var(--text-sm);
+}
+
+.goal-total.is-short {
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
+.savings-goals form { margin-top: var(--space-4); }
+
+.pay-date { max-width: 160px; }
+
+/* ------------------------------------------------------------------ external sign-in */
+
+.auth-external {
+  margin-top: var(--space-3);
+  gap: var(--space-2);
+}
+
+.auth-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.auth-divider::before,
+.auth-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+/* Sign in with…: full width, white with a hairline in light, like the system sheets. */
+.btn-external {
+  width: 100%;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), transform var(--dur) var(--ease);
+}
+
+.btn-external:hover { background: var(--hover-wash); }
+.btn-external:active { transform: scale(0.98); }
+.btn-external:focus-visible { outline: 2px solid var(--series-1); outline-offset: 2px; }
+.btn-external svg { width: 18px; height: 18px; }
+
+.external-list { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-3); }
+.external-row span { display: flex; flex-direction: column; gap: 2px; }
+
+/* ------------------------------------------------------------------ boarding */
+
+.auth-welcome {
+  margin: calc(var(--space-2) * -1) 0 var(--space-2);
+  color: var(--text-muted);
+}
+
+/* "See you, space cowboy…": a sign-off, not an error. */
+.auth-farewell {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--hover-wash);
+  font-style: italic;
+  text-align: center;
+}
+
+/* Startup notice about the data folder (pre-rename folder in use or left behind). */
+.data-folder-banner {
+  margin: 0 0 var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--hover-wash);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+/* "Esqueceu a senha?" under the login form: quiet, centered, the command copyable. */
+.auth-hint {
+  text-align: center;
+  margin: var(--space-2) 0 0;
+}
+
+.auth-hint code {
+  font-size: 0.95em;
+  user-select: all;
 }

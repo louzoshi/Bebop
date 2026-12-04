@@ -1,0 +1,14 @@
+{
+  "name": "Bebop",
+  "short_name": "Bebop",
+  "description": "Finanças de bordo: gastos, recebimentos, freelas, investimentos e metas.",
+  "lang": "pt-BR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0B1020",
+  "theme_color": "#F2F2F7",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

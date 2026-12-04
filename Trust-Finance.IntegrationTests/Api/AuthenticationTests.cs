@@ -34,7 +34,7 @@ public class AuthenticationTests
     [Fact]
     public async Task Registering_Should_Set_The_Auth_Cookie_And_Land_On_The_Dashboard()
     {
-        await using var app = new TrustFinanceApp { BypassAuth = false };
+        await using var app = new TrustFinanceApp { BypassAuth = false, AllowRegistration = true };
         var client = app.CreatePlainClient();
 
         var form = await client.GetStringAsync("/registrar");
@@ -58,7 +58,7 @@ public class AuthenticationTests
     [Fact]
     public async Task Registering_With_A_Bad_Email_Should_Show_The_Domain_Notification()
     {
-        await using var app = new TrustFinanceApp { BypassAuth = false };
+        await using var app = new TrustFinanceApp { BypassAuth = false, AllowRegistration = true };
         var client = app.CreatePlainClient();
 
         var token = Html.AntiforgeryToken(await client.GetStringAsync("/registrar"))!;
@@ -79,7 +79,7 @@ public class AuthenticationTests
     [Fact]
     public async Task A_Form_Post_Without_An_Antiforgery_Token_Should_Be_Rejected()
     {
-        await using var app = new TrustFinanceApp { BypassAuth = false };
+        await using var app = new TrustFinanceApp { BypassAuth = false, AllowRegistration = true };
 
         var response = await app.CreatePlainClient().PostAsync("/registrar", new FormUrlEncodedContent(
         [

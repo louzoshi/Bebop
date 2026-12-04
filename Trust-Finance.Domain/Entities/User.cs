@@ -28,6 +28,7 @@ public class User : Notifiable
         Name = trimmed;
         Email = address.Value;
         PasswordHash = passwordHash ?? string.Empty;
+        SecurityStamp = NewStamp();
     }
 
     /// <summary>
@@ -40,6 +41,17 @@ public class User : Notifiable
     public string Name { get; private set; } = string.Empty;
     public string Email { get; private set; } = string.Empty;
     public string PasswordHash { get; private set; } = string.Empty;
+
+    /// <summary>
+    /// A random value carried inside every session cookie and checked against this row.
+    /// Replacing it — new password, provider disconnected, "sair de todos os dispositivos" —
+    /// ends every session issued before, on every machine, without having to find them.
+    /// </summary>
+    public string SecurityStamp { get; private set; } = string.Empty;
+
+    public void RotateSecurityStamp() => SecurityStamp = NewStamp();
+
+    private static string NewStamp() => Guid.NewGuid().ToString("N");
 
     /// <summary>True when no password could ever match — the local bypass account.</summary>
     public bool IsPasswordless => string.IsNullOrEmpty(PasswordHash);
@@ -70,7 +82,10 @@ public class User : Notifiable
         AddNotificationIf(string.IsNullOrWhiteSpace(hash), nameof(PasswordHash), "Hash de senha inválido");
 
         if (IsValid)
+        {
             PasswordHash = hash;
+            RotateSecurityStamp();
+        }
     }
 
     public void Rename(string name)

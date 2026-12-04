@@ -22,7 +22,10 @@ public static class AuditLabels
         ["CorporateAction"] = "Evento societário",
         ["Budget"] = "Orçamento",
         ["Account"] = "Conta",
-        ["Category"] = "Categoria"
+        ["Category"] = "Categoria",
+        ["FreelanceJob"] = "Freela",
+        ["SavingsGoal"] = "Meta",
+        ["ExternalLogin"] = "Login externo"
     };
 
     private static readonly Dictionary<string, string> Fields = new()

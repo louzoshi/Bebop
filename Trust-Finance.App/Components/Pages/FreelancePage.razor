@@ -1,0 +1,309 @@
+@page "/freelas"
+@inject FreelanceService Freelance
+@inject CurrentUser CurrentUser
+@inject TimeProvider Clock
+
+<PageTitle>Freelas · Bebop</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Freelas</h1>
+        <p class="page-subtitle">Seus trabalhos, do orçamento ao pagamento</p>
+    </div>
+</div>
+
+<div class="stat-row">
+    <StatTile Label="A receber" Value="@Money.Format(_summary.ToReceive)" Sensitive Tone="StatTile.StatTone.Income"
+              Hint="Entregues e ainda não pagos" />
+    <StatTile Label="Em andamento" Value="@Money.Format(_summary.InProgress)" Sensitive />
+    <StatTile Label="Recebido no ano" Value="@Money.Format(_summary.ReceivedThisYear)" Sensitive
+              Tone="StatTile.StatTone.Income" />
+    <StatTile Label="Atrasados" Value="@_summary.Late.ToString()"
+              Tone="@(_summary.Late > 0 ? StatTile.StatTone.Expense : StatTile.StatTone.Neutral)"
+              Hint="Prazo passou e ainda não foi entregue" />
+</div>
+
+<section class="card">
+    <div class="card-header">
+        <h2 class="card-title">@(_editing is null ? "Novo trabalho" : "Editar trabalho")</h2>
+    </div>
+    <form class="inline-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+        <label>
+            Cliente
+            <input type="text" maxlength="@FreelanceJob.MaxClientLength" @bind="_client" @bind:event="oninput" />
+        </label>
+        <label>
+            Projeto
+            <input type="text" maxlength="@FreelanceJob.MaxTitleLength" @bind="_title" @bind:event="oninput" />
+        </label>
+        <label>
+            Valor
+            <input type="text" inputmode="decimal" autocomplete="off" placeholder="0,00"
+                   @bind="_amount" @bind:event="oninput" />
+        </label>
+        <label>
+            Prazo
+            <input type="date" @bind="_due" />
+        </label>
+        <div class="form-actions">
+            <button type="submit" class="btn-primary" disabled="@_saving">@(_editing is null ? "Adicionar" : "Salvar")</button>
+            @if (_editing is not null)
+            {
+                <button type="button" class="btn-ghost" @onclick="Reset">Cancelar</button>
+            }
+        </div>
+    </form>
+    <ErrorList Messages="_errors" />
+    @if (_message is not null)
+    {
+        <p class="field-hint text-income" role="status">@_message</p>
+    }
+</section>
+
+@if (_jobs is null)
+{
+    <p class="page-status">Carregando…</p>
+}
+else if (_jobs.Count == 0)
+{
+    <section class="card empty-state">
+        <h2>Nenhum trabalho ainda</h2>
+        <p>Cadastre acima um orçamento ou um projeto em andamento. Quando o cliente pagar, um clique em
+           "Recebi" lança o valor como recebimento na categoria Freelas.</p>
+    </section>
+}
+else
+{
+    <section class="card">
+        <div class="table-wrap">
+            <table class="data-table">
+                <thead>
+                    <tr>
+                        <th>Cliente</th>
+                        <th>Projeto</th>
+                        <th>Prazo</th>
+                        <th>Situação</th>
+                        <th class="num">Valor</th>
+                        <th class="actions" aria-label="Ações"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var job in _jobs)
+                    {
+                        <tr>
+                            <td data-label="Cliente">@job.Client</td>
+                            <td data-label="Projeto">@job.Title</td>
+                            <td data-label="Prazo" class="@(job.IsLate(Today) ? "text-expense" : null)">
+                                @(job.Status == FreelanceStatus.Paid ? $"pago em {job.PaidOn:dd/MM/yyyy}" : job.DueDate?.ToString("dd/MM/yyyy") ?? "—")
+                            </td>
+                            <td data-label="Situação">
+                                <span class="badge @BadgeClass(job)">@StatusLabel(job.Status)</span>
+                                @if (job.IsLate(Today))
+                                {
+                                    <span class="badge badge-expense">atrasado</span>
+                                }
+                            </td>
+                            <td data-label="Valor" class="num sensitive">@Money.Format(job.Amount)</td>
+                            <td class="actions">
+                                <div class="form-actions">
+                                    @switch (job.Status)
+                                    {
+                                        case FreelanceStatus.Proposal:
+                                            <button type="button" class="btn-soft" @onclick="() => MoveAsync(job, FreelanceStatus.InProgress)">Começar</button>
+                                            break;
+                                        case FreelanceStatus.InProgress:
+                                            <button type="button" class="btn-soft" @onclick="() => MoveAsync(job, FreelanceStatus.Delivered)">Entregar</button>
+                                            break;
+                                        case FreelanceStatus.Delivered when _payingId == job.Id:
+                                            <input type="date" aria-label="Data do pagamento" class="pay-date"
+                                                   @bind="_payDate" />
+                                            <button type="button" class="btn-primary" disabled="@_saving" @onclick="() => PayAsync(job)">Confirmar</button>
+                                            <button type="button" class="btn-ghost" @onclick="() => _payingId = null">Voltar</button>
+                                            break;
+                                        case FreelanceStatus.Delivered:
+                                            <button type="button" class="btn-primary" @onclick="() => StartPaying(job)">Recebi</button>
+                                            break;
+                                        case FreelanceStatus.Paid:
+                                            <ConfirmButton Message="@($"Desfazer o pagamento? O recebimento de {Money.Format(job.Amount)} sai dos lançamentos.")"
+                                                           OnConfirmed="() => UndoAsync(job)">Desfazer pagamento</ConfirmButton>
+                                            break;
+                                        case FreelanceStatus.Cancelled:
+                                            <button type="button" class="btn-ghost" @onclick="() => MoveAsync(job, FreelanceStatus.Proposal)">Reabrir</button>
+                                            break;
+                                    }
+                                    @if (job.Status != FreelanceStatus.Paid)
+                                    {
+                                        <button type="button" class="btn-ghost" @onclick="() => Edit(job)">Editar</button>
+                                    }
+                                    @if (job.IsOpen)
+                                    {
+                                        <button type="button" class="btn-ghost" @onclick="() => MoveAsync(job, FreelanceStatus.Cancelled)">Cancelar</button>
+                                    }
+                                    <ConfirmButton Message="@(job.Status == FreelanceStatus.Paid ? $"Excluir \"{job.Title}\"? O recebimento continua nos lançamentos." : $"Excluir \"{job.Title}\"?")"
+                                                   OnConfirmed="() => DeleteAsync(job)">Excluir</ConfirmButton>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </section>
+}
+
+@code {
+    private int _userId;
+    private List<FreelanceJob>? _jobs;
+    private FreelanceSummary _summary = new(0, 0, 0, 0);
+
+    private FreelanceJob? _editing;
+    private string _client = string.Empty;
+    private string _title = string.Empty;
+    private string _amount = string.Empty;
+    private DateOnly? _due;
+    private bool _saving;
+    private List<string> _errors = [];
+    private string? _message;
+
+    private DateOnly Today => DateOnly.FromDateTime(Clock.GetLocalNow().DateTime);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = await CurrentUser.IdAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _jobs = await Freelance.GetAllAsync(_userId);
+        _summary = FreelanceSummary.From(_jobs, Today);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_saving) return;
+        _saving = true;
+        _errors = [];
+        _message = null;
+        try
+        {
+            if (!Money.TryParse(_amount, out var amount) || amount <= 0)
+            {
+                _errors = ["Informe o valor do trabalho, por exemplo 2.500,00"];
+                return;
+            }
+
+            Result result;
+            if (_editing is null)
+            {
+                result = await Freelance.CreateAsync(new FreelanceJob(_client, _title, amount, _due, null, _userId));
+                if (result.Success) _message = $"\"{_title.Trim()}\" adicionado.";
+            }
+            else
+            {
+                result = await Freelance.UpdateAsync(_editing.Id, _userId, _editing.Version, _client, _title, amount, _due, _editing.Notes);
+                if (result.Success) _message = "Alterações salvas.";
+            }
+
+            if (result.Failed)
+            {
+                _errors = result.Messages;
+                return;
+            }
+
+            Reset(keepMessage: true);
+            await LoadAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private void Edit(FreelanceJob job)
+    {
+        _editing = job;
+        _client = job.Client;
+        _title = job.Title;
+        _amount = job.Amount.ToString("N2", System.Globalization.CultureInfo.GetCultureInfo("pt-BR"));
+        _due = job.DueDate;
+        _errors = [];
+        _message = null;
+    }
+
+    private void Reset() => Reset(keepMessage: false);
+
+    private void Reset(bool keepMessage)
+    {
+        _editing = null;
+        _client = _title = _amount = string.Empty;
+        _due = null;
+        if (!keepMessage) { _message = null; _errors = []; }
+    }
+
+    private async Task MoveAsync(FreelanceJob job, FreelanceStatus status) =>
+        await RunAsync(() => Freelance.MoveAsync(job.Id, _userId, status), null);
+
+    private int? _payingId;
+    private DateOnly _payDate;
+
+    /// <summary>The client paid: ask when, defaulting to today — the transfer may have landed days ago.</summary>
+    private void StartPaying(FreelanceJob job)
+    {
+        _payingId = job.Id;
+        _payDate = Today;
+        _errors = [];
+        _message = null;
+    }
+
+    private async Task PayAsync(FreelanceJob job)
+    {
+        var when = _payDate == Today ? "" : $" em {_payDate:dd/MM/yyyy}";
+        await RunAsync(() => Freelance.MarkPaidAsync(job.Id, _userId, _payDate),
+            $"Recebimento de {Money.Format(job.Amount)} lançado em Freelas{when}.");
+        if (_errors.Count == 0) _payingId = null;
+    }
+
+    private async Task UndoAsync(FreelanceJob job) =>
+        await RunAsync(() => Freelance.UndoPaymentAsync(job.Id, _userId), "Pagamento desfeito.");
+
+    private async Task DeleteAsync(FreelanceJob job) =>
+        await RunAsync(() => Freelance.DeleteAsync(job.Id, _userId), "Trabalho excluído.");
+
+    private async Task RunAsync(Func<Task<Result>> action, string? success)
+    {
+        if (_saving) return;
+        _saving = true;
+        _errors = [];
+        _message = null;
+        try
+        {
+            var result = await action();
+            if (result.Failed) _errors = result.Messages;
+            else _message = success;
+            await LoadAsync();
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private static string StatusLabel(FreelanceStatus status) => status switch
+    {
+        FreelanceStatus.Proposal => "Orçamento",
+        FreelanceStatus.InProgress => "Fazendo",
+        FreelanceStatus.Delivered => "Entregue",
+        FreelanceStatus.Paid => "Pago",
+        FreelanceStatus.Cancelled => "Cancelado",
+        _ => status.ToString()
+    };
+
+    private static string BadgeClass(FreelanceJob job) => job.Status switch
+    {
+        FreelanceStatus.Paid => "badge-income",
+        FreelanceStatus.Delivered => "badge-tag",
+        FreelanceStatus.Cancelled => "badge-muted",
+        _ => "badge-muted"
+    };
+}

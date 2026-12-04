@@ -1,0 +1,271 @@
+@inject SavingsGoalService Goals
+@inject CurrentUser CurrentUser
+@inject TimeProvider Clock
+
+@* "Quero R$ X até tal data": what is left, what that means per month, and whether the
+   money actually left over each month gets there. *@
+
+<section class="card savings-goals" aria-labelledby="savings-goals-title">
+    <div class="card-header">
+        <div>
+            <h2 class="card-title" id="savings-goals-title">Seus objetivos</h2>
+            <p class="card-subtitle">
+                Sobra média dos últimos 3 meses:
+                <span class="sensitive @(_surplus < 0 ? "text-expense" : null)">@Money.Signed(_surplus)</span>/mês
+            </p>
+        </div>
+        @if (!_formOpen)
+        {
+            <button type="button" class="btn-soft" @onclick="() => Open(null)">Novo objetivo</button>
+        }
+    </div>
+
+    @* Each goal is measured against the whole surplus; together they share it. *@
+    @if (_totalNeed > 0)
+    {
+        <p class="goal-total @(_totalNeed > _surplus ? "is-short" : null)" role="status">
+            Suas metas pedem <strong class="sensitive">@Money.Format(_totalNeed)</strong>/mês e sobram
+            <strong class="sensitive">@Money.Format(Math.Max(_surplus, 0m))</strong>/mês.
+            @if (_totalNeed > _surplus)
+            {
+                <text>Juntas, elas não cabem na sobra atual — vale rever prazos ou valores.</text>
+            }
+        </p>
+    }
+
+    @if (_formOpen)
+    {
+        <form class="inline-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            <label>
+                Objetivo
+                <input type="text" maxlength="@SavingsGoal.MaxNameLength" placeholder="Ex.: Notebook novo"
+                       @bind="_name" @bind:event="oninput" />
+            </label>
+            <label>
+                Quanto
+                <input type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" @bind="_target" @bind:event="oninput" />
+            </label>
+            <label>
+                Até quando (opcional)
+                <input type="date" @bind="_date" />
+            </label>
+            @if (_editing is null)
+            {
+                <label>
+                    Já guardado
+                    <input type="text" inputmode="decimal" autocomplete="off" placeholder="0,00" @bind="_saved" @bind:event="oninput" />
+                </label>
+            }
+            <div class="form-actions">
+                <button type="submit" class="btn-primary" disabled="@_busy">@(_editing is null ? "Criar" : "Salvar")</button>
+                <button type="button" class="btn-ghost" @onclick="Close">Cancelar</button>
+            </div>
+        </form>
+    }
+
+    <ErrorList Messages="_errors" />
+
+    @if (_goals is null)
+    {
+        <p class="page-status">Carregando…</p>
+    }
+    else if (_goals.Count == 0 && !_formOpen)
+    {
+        <p class="page-status">
+            Nenhum objetivo ainda. Crie um ("Viagem: R$ 6.000 até julho") e o app diz quanto
+            guardar por mês e se o seu ritmo atual chega lá.
+        </p>
+    }
+    else
+    {
+        <div class="goal-list">
+            @foreach (var view in _goals)
+            {
+                var goal = view.Goal;
+                var plan = view.Plan;
+                <article class="goal">
+                    <div class="progress-head">
+                        <strong>@goal.Name</strong>
+                        <span class="sensitive">@Money.Format(goal.SavedAmount) de @Money.Format(goal.TargetAmount)</span>
+                    </div>
+                    <div class="progress">
+                        <div class="progress-bar @(plan.IsReached ? "" : plan.OnTrack == false ? "near" : "")"
+                             style="width: @Width(plan.Percent)"></div>
+                    </div>
+                    <p class="goal-plan">@Describe(goal, plan)</p>
+
+                    <div class="form-actions">
+                        @if (_depositFor == goal.Id)
+                        {
+                            <input class="goal-deposit-input" type="text" inputmode="decimal" placeholder="0,00"
+                                   aria-label="Valor a guardar" @bind="_deposit" @bind:event="oninput" />
+                            <button type="button" class="btn-primary" disabled="@_busy" @onclick="() => DepositAsync(goal, 1)">Guardar</button>
+                            <button type="button" class="btn-ghost" disabled="@_busy" @onclick="() => DepositAsync(goal, -1)">Retirar</button>
+                            <button type="button" class="btn-ghost" @onclick="() => _depositFor = null">Fechar</button>
+                        }
+                        else
+                        {
+                            @if (!plan.IsReached)
+                            {
+                                <button type="button" class="btn-soft" @onclick="() => { _depositFor = goal.Id; _deposit = string.Empty; }">Guardar dinheiro</button>
+                            }
+                            <button type="button" class="btn-ghost" @onclick="() => Open(goal)">Editar</button>
+                            <ConfirmButton Message="@($"Excluir o objetivo \"{goal.Name}\"?")" OnConfirmed="() => DeleteAsync(goal)">Excluir</ConfirmButton>
+                        }
+                    </div>
+                </article>
+            }
+        </div>
+    }
+</section>
+
+@code {
+    private int _userId;
+    private List<GoalView>? _goals;
+    private decimal _surplus;
+
+    private bool _formOpen;
+    private SavingsGoal? _editing;
+    private string _name = string.Empty;
+    private string _target = string.Empty;
+    private string _saved = string.Empty;
+    private DateOnly? _date;
+
+    private int? _depositFor;
+    private string _deposit = string.Empty;
+
+    private bool _busy;
+    private List<string> _errors = [];
+
+    private static readonly System.Globalization.CultureInfo PtBr = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = await CurrentUser.IdAsync();
+        await LoadAsync();
+    }
+
+    private decimal _totalNeed;
+
+    private async Task LoadAsync()
+    {
+        (_goals, _surplus) = await Goals.GetPlansAsync(_userId);
+        _totalNeed = GoalPlan.TotalNeededPerMonth(_goals.Select(g => g.Plan));
+    }
+
+    private static string Describe(SavingsGoal goal, GoalPlan plan)
+    {
+        if (plan.IsReached) return "Objetivo alcançado! 🎉";
+
+        var parts = new List<string> { $"Faltam {Money.Format(plan.Remaining)}" };
+
+        if (plan.IsOverdue)
+            parts.Add($"o prazo ({goal.TargetDate:dd/MM/yyyy}) já passou");
+        else if (plan.NeededPerMonth is { } need)
+            parts.Add($"{Money.Format(need)}/mês por {plan.MonthsLeft} {(plan.MonthsLeft == 1 ? "mês" : "meses")} até {goal.TargetDate?.ToString("MMM/yyyy", PtBr)}");
+
+        if (plan.EstimatedDate is { } eta)
+            parts.Add($"no ritmo atual chega em {eta.ToString("MMM/yyyy", PtBr)}" +
+                      (plan.OnTrack == false ? " — acima do prazo" : plan.OnTrack == true ? " — dentro do prazo" : ""));
+        else
+            parts.Add("com a sobra atual não chega lá — guarde por conta ou aumente a sobra");
+
+        return string.Join(" · ", parts);
+    }
+
+    private void Open(SavingsGoal? goal)
+    {
+        _formOpen = true;
+        _editing = goal;
+        _errors = [];
+        _name = goal?.Name ?? string.Empty;
+        _target = goal?.TargetAmount.ToString("N2", PtBr) ?? string.Empty;
+        _date = goal?.TargetDate;
+        _saved = string.Empty;
+    }
+
+    private void Close()
+    {
+        _formOpen = false;
+        _editing = null;
+        _errors = [];
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _errors = [];
+        try
+        {
+            if (!Money.TryParse(_target, out var target) || target <= 0)
+            {
+                _errors = ["Informe quanto quer juntar, por exemplo 6.000"];
+                return;
+            }
+
+            var saved = 0m;
+            if (_editing is null && !string.IsNullOrWhiteSpace(_saved) && !Money.TryParse(_saved, out saved))
+            {
+                _errors = ["O valor já guardado não é um número válido"];
+                return;
+            }
+
+            var result = _editing is null
+                ? await Goals.CreateAsync(new SavingsGoal(_name, target, _date, saved, _userId))
+                : await Goals.UpdateAsync(_editing.Id, _userId, _editing.Version, _name, target, _date);
+
+            if (result.Failed)
+            {
+                _errors = result.Messages;
+                return;
+            }
+
+            Close();
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DepositAsync(SavingsGoal goal, int sign)
+    {
+        if (_busy) return;
+        _busy = true;
+        _errors = [];
+        try
+        {
+            if (!Money.TryParse(_deposit, out var amount) || amount <= 0)
+            {
+                _errors = ["Informe um valor, por exemplo 200"];
+                return;
+            }
+
+            var result = await Goals.DepositAsync(goal.Id, _userId, sign * amount);
+            if (result.Failed)
+            {
+                _errors = result.Messages;
+                return;
+            }
+
+            _depositFor = null;
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync(SavingsGoal goal)
+    {
+        var result = await Goals.DeleteAsync(goal.Id, _userId);
+        _errors = result.Failed ? result.Messages : [];
+        await LoadAsync();
+    }
+
+    private static string Width(decimal percent) =>
+        ((double)Math.Clamp(percent, 0m, 100m)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
+}

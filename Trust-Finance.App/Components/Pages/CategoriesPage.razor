@@ -2,7 +2,7 @@
 @inject CategoryService Categories
 @inject CurrentUser CurrentUser
 
-<PageTitle>Categorias · Trust Finance</PageTitle>
+<PageTitle>Categorias · Bebop</PageTitle>
 
 <div class="page-header">
     <div>
@@ -60,7 +60,7 @@
                         <td data-label="Identificador" class="mono">@c.Slug</td>
                         <td class="actions">
                             <button type="button" class="btn-ghost" @onclick="() => StartEdit(c)">Editar</button>
-                            <ConfirmButton Message="@($"Excluir \"{c.Name}\"? Todos os lançamentos dela serão excluídos também.")"
+                            <ConfirmButton Message="@($"Excluir \"{c.Name}\"? Só é possível excluir uma categoria sem lançamentos nem recorrências.")"
                                            OnConfirmed="() => DeleteAsync(c)">
                                 Excluir
                             </ConfirmButton>

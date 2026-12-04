@@ -47,3 +47,13 @@ public class E2ECollection : ICollectionFixture<BrowserFixture>
 {
     public const string Name = "e2e";
 }
+
+/// <summary>
+/// A second app and database for flows that add rows the ledger tests would otherwise
+/// count in their period totals.
+/// </summary>
+[CollectionDefinition(Name)]
+public class QuickAddCollection : ICollectionFixture<BrowserFixture>
+{
+    public const string Name = "e2e-quick-add";
+}

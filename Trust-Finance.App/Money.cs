@@ -7,6 +7,60 @@ public static class Money
 {
     private static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("pt-BR");
 
+    /// <summary>
+    /// Reads an amount the way people type it: "12,50", "1.234,56", "R$ 12", "12.5".
+    /// A comma is always the decimal separator; a dot is a decimal separator only when it
+    /// is the sole separator and is followed by one or two digits ("12.5"), otherwise it
+    /// groups thousands ("1.234"). Signs are rejected — direction comes from the type.
+    /// </summary>
+    public static bool TryParse(string? text, out decimal value)
+    {
+        value = 0m;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+
+        var s = text.Trim().Replace("R$", "", StringComparison.OrdinalIgnoreCase)
+            .Replace(" ", "").Replace("\u00A0", "");
+        if (s.Length == 0 || s.Any(c => !char.IsDigit(c) && c != ',' && c != '.')) return false;
+
+        string normalized;
+        var comma = s.LastIndexOf(',');
+        if (comma >= 0)
+        {
+            if (s.Count(c => c == ',') > 1) return false;
+            var integer = s[..comma];
+            if (integer.Contains('.') && !IsGrouped(integer)) return false;
+            normalized = integer.Replace(".", "") + "." + s[(comma + 1)..];
+        }
+        else
+        {
+            var dots = s.Count(c => c == '.');
+            var lastDot = s.LastIndexOf('.');
+            if (dots == 1 && s.Length - lastDot - 1 is 0 or 1 or 2) // "12.", "12.5", "12.50"
+                normalized = s;
+            else if (dots == 0 || IsGrouped(s))
+                normalized = s.Replace(".", "");
+            else
+                return false;
+        }
+
+        if (normalized.EndsWith('.')) normalized += "0";
+        if (normalized.StartsWith('.')) normalized = "0" + normalized;
+
+        if (!decimal.TryParse(normalized, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsed))
+            return false;
+        if (decimal.Round(parsed, 2) != parsed) return false;
+
+        value = parsed;
+        return true;
+    }
+
+    /// <summary>"1.234.567": groups of exactly three after the first.</summary>
+    private static bool IsGrouped(string s)
+    {
+        var parts = s.Split('.');
+        return parts[0].Length is >= 1 and <= 3 && parts.Skip(1).All(p => p.Length == 3);
+    }
+
     /// <summary>R$ 1.234,56</summary>
     public static string Format(decimal value) => value.ToString("C2", Culture);
 

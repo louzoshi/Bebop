@@ -31,7 +31,29 @@ public class UserAccountService(IDbContextFactory<TrustFinanceDbContext> factory
 
     public const int MinPasswordLength = 8;
 
-    public async Task<Result<User>> RegisterAsync(string name, string email, string password)
+    /// <summary>The message when someone else finished the first-setup sign-up first.</summary>
+    public const string AlreadySetUpMessage = "Este Bebop já tem a conta do seu cowboy. Entre com ela.";
+
+    /// <summary>
+    /// Whether anyone can actually sign in: a user with a password or a linked Google/GitHub
+    /// login. The passwordless local demo account does not count — it cannot sign in.
+    /// </summary>
+    public async Task<bool> HasRealUsersAsync()
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return await HasRealUsersAsync(db);
+    }
+
+    private static async Task<bool> HasRealUsersAsync(TrustFinanceDbContext db) =>
+        await db.Users.AnyAsync(u => u.PasswordHash != "") || await db.ExternalLogins.AnyAsync();
+
+    /// <summary>
+    /// Creates an account. With <paramref name="onlyIfFirst"/> (first setup, sign-up closed
+    /// otherwise) it succeeds only while nobody can sign in yet: the check and the insert run
+    /// under one write lock (SQLite <c>BEGIN IMMEDIATE</c>), so of two tabs posting at once
+    /// only the first creates; the second waits, then sees the account and is refused.
+    /// </summary>
+    public async Task<Result<User>> RegisterAsync(string name, string email, string password, bool onlyIfFirst = false)
     {
         if (string.IsNullOrEmpty(password) || password.Length < MinPasswordLength)
             return Result<User>.Fail(nameof(password), $"A senha deve ter no mínimo {MinPasswordLength} caracteres");
@@ -42,15 +64,23 @@ public class UserAccountService(IDbContextFactory<TrustFinanceDbContext> factory
         if (user.IsInvalid)
             return Result<User>.Fail(user);
 
+        // Hashed before taking the lock: it is the slow part, and the lock blocks every writer.
+        user.SetPasswordHash(_passwordHasher.HashPassword(user, password));
+
         await using var db = await factory.CreateDbContextAsync();
+        // Not deferred: Microsoft.Data.Sqlite issues BEGIN IMMEDIATE, taking the write lock now.
+        await using var transaction = onlyIfFirst ? await db.Database.BeginTransactionAsync() : null;
+
+        if (onlyIfFirst && await HasRealUsersAsync(db))
+            return Result<User>.Fail(nameof(User.Email), AlreadySetUpMessage);
 
         if (await db.Users.AnyAsync(u => u.Email == user.Email))
             return Result<User>.Fail(nameof(User.Email), "Este e-mail já está cadastrado");
 
-        user.SetPasswordHash(_passwordHasher.HashPassword(user, password));
-
         db.Users.Add(user);
         await db.SaveChangesAsync();
+        if (transaction is not null)
+            await transaction.CommitAsync();
         return Result<User>.Ok(user);
     }
 
@@ -180,8 +210,73 @@ public class UserAccountService(IDbContextFactory<TrustFinanceDbContext> factory
         return Result.Ok();
     }
 
-    public static ClaimsPrincipal CreatePrincipal(User user, string authenticationScheme) =>
-        CreatePrincipal(user.Id, user.Name, user.Email, authenticationScheme);
+    /// <summary>The claim that ties a session to the user's current <see cref="User.SecurityStamp"/>.</summary>
+    public const string StampClaim = "urn:trustfinance:stamp";
+
+    public static ClaimsPrincipal CreatePrincipal(User user, string authenticationScheme)
+    {
+        var principal = CreatePrincipal(user.Id, user.Name, user.Email, authenticationScheme);
+        ((ClaimsIdentity)principal.Identity!).AddClaim(new Claim(StampClaim, user.SecurityStamp));
+        return principal;
+    }
+
+    /// <summary>Whether a session's stamp still matches its user — false once any session-ending event happened.</summary>
+    public async Task<bool> IsSessionCurrentAsync(ClaimsPrincipal principal)
+    {
+        var stamp = principal.FindFirst(StampClaim)?.Value;
+        if (string.IsNullOrEmpty(stamp) || !int.TryParse(principal.FindFirst(ClaimTypes.NameIdentifier)?.Value, out var id))
+            return false;
+
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.Users.AnyAsync(u => u.Id == id && u.SecurityStamp == stamp);
+    }
+
+    /// <summary>Ends every session of this user, everywhere. The caller's own included.</summary>
+    public async Task<User?> EndAllSessionsAsync(int userId)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId);
+        if (user is null)
+            return null;
+
+        user.RotateSecurityStamp();
+        await db.SaveChangesAsync();
+        return user;
+    }
+
+    /// <summary>
+    /// Sets a password without the current one — for the local admin command, run by
+    /// someone who can already open the database file. Also lifts a lockout and, through
+    /// the new hash, ends every open session.
+    /// </summary>
+    public async Task<Result> ResetPasswordAsync(string email, string newPassword)
+    {
+        if (string.IsNullOrEmpty(newPassword) || newPassword.Length < MinPasswordLength)
+            return Result.Fail(nameof(newPassword), $"A senha deve ter no mínimo {MinPasswordLength} caracteres");
+
+        var address = new Email(email);
+        if (address.IsInvalid)
+            return Result.Fail(nameof(User.Email), "E-mail inválido");
+
+        await using var db = await factory.CreateDbContextAsync();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == address.Value);
+        if (user is null)
+            return Result.Fail(nameof(User.Email), "Nenhum usuário com esse e-mail");
+
+        user.SetPasswordHash(_passwordHasher.HashPassword(user, newPassword));
+        if (user.IsInvalid)
+            return Result.Fail(user);
+
+        user.RegisterSuccessfulSignIn();
+        await db.SaveChangesAsync();
+        return Result.Ok();
+    }
+
+    public async Task<List<User>> GetAllAsync()
+    {
+        await using var db = await factory.CreateDbContextAsync();
+        return await db.Users.AsNoTracking().OrderBy(u => u.Id).ToListAsync();
+    }
 
     /// <summary>
     /// The claims overload, for the bypass handler: it has an id and a name but no row

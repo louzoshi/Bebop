@@ -6,16 +6,18 @@
 @using Microsoft.AspNetCore.Authentication.Cookies
 @inject UserAccountService Accounts
 @inject NavigationManager Navigation
+@inject TimeProvider Clock
+@inject RegistrationPolicy Registration
 
-<PageTitle>Criar conta · Trust Finance</PageTitle>
+<PageTitle>Criar conta · Bebop</PageTitle>
 
 <EditForm Model="Form" OnValidSubmit="RegisterAsync" FormName="register" class="auth-card">
     <DataAnnotationsValidator />
     <div class="auth-brand">
         <span class="brand-mark" aria-hidden="true"></span>
-        Trust Finance
+        Bebop
     </div>
-    <h1>Criar conta</h1>
+    <h1>Criar sua conta de cowboy</h1>
 
     <label>
         Nome
@@ -60,7 +62,7 @@
 
     private async Task RegisterAsync()
     {
-        var result = await Accounts.RegisterAsync(Form.Name, Form.Email, Form.Password);
+        var result = await Accounts.RegisterAsync(Form.Name, Form.Email, Form.Password, Registration.OnlyFirstAccount);
         if (result.Failed)
         {
             _error = string.Join(" ", result.Messages);
@@ -71,11 +73,7 @@
 
         // Straight in after registering: asking someone to type the password they
         // chose two seconds ago is friction with no security to show for it.
-        var principal = UserAccountService.CreatePrincipal(user, CookieAuthenticationDefaults.AuthenticationScheme);
-        await HttpContext.SignInAsync(
-            CookieAuthenticationDefaults.AuthenticationScheme,
-            principal,
-            new AuthenticationProperties { IsPersistent = true });
+        await ExternalAuth.SignInAsync(HttpContext, user, Clock);
 
         Navigation.NavigateTo("/");
     }

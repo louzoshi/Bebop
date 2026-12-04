@@ -1,3 +1,4 @@
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using TrustFinance.Data;
 using TrustFinance.Domain.Entities;
@@ -11,7 +12,7 @@ namespace TrustFinance.App.Services;
 /// so a caller can only ever see and change their own — an id belonging to somebody else
 /// is indistinguishable from an id that does not exist.
 /// </summary>
-public class CategoryService(IDbContextFactory<TrustFinanceDbContext> factory)
+public class CategoryService(IDbContextFactory<TrustFinanceDbContext> factory, ILogger<CategoryService>? logger = null)
 {
     public async Task<List<Category>> GetAllAsync(int userId)
     {
@@ -21,6 +22,47 @@ public class CategoryService(IDbContextFactory<TrustFinanceDbContext> factory)
             .Where(c => c.UserId == userId)
             .OrderBy(c => c.Name)
             .ToListAsync();
+    }
+
+    /// <summary>The categories a new user starts with, so the first entry needs no setup.</summary>
+    public static readonly IReadOnlyList<string> Defaults =
+    [
+        "Salário", "Freelas", "Mercado", "Alimentação", "Transporte", "Moradia",
+        "Contas", "Lazer", "Saúde", "Educação", "Assinaturas", "Outros"
+    ];
+
+    /// <summary>
+    /// Gives a user with no categories the <see cref="Defaults"/>. A user who already has
+    /// any — even after deleting some of these — is left alone, so this never re-creates
+    /// a category somebody removed on purpose.
+    /// </summary>
+    public async Task EnsureDefaultsAsync(int userId)
+    {
+        await using var db = await factory.CreateDbContextAsync();
+
+        if (await db.Categories.AnyAsync(c => c.UserId == userId))
+            return;
+
+        db.Categories.AddRange(Defaults.Select(name => new Category(name, userId)));
+        try
+        {
+            await db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteErrorCode: 19 })
+        {
+            // 19 is SQLITE_CONSTRAINT: the unique slug index, and nothing else is expected
+            // here. Anything that is not a constraint is a real failure and propagates.
+            // Two screens opened at once on a new account both found it empty and both
+            // seeded; the unique slug index let the first through and refused the second,
+            // whose save is one transaction and left nothing behind. The user has their
+            // defaults either way.
+            logger?.LogDebug("Default categories for user {UserId} were seeded by a concurrent request", userId);
+        }
+        catch (DbUpdateException ex)
+        {
+            logger?.LogError(ex, "Seeding the default categories for user {UserId} failed", userId);
+            throw;
+        }
     }
 
     public async Task<Category?> GetByIdAsync(int id, int userId)
@@ -75,6 +117,15 @@ public class CategoryService(IDbContextFactory<TrustFinanceDbContext> factory)
         var category = await db.Categories.FirstOrDefaultAsync(c => c.Id == id && c.UserId == userId);
         if (category is null)
             return Result.Fail(nameof(Category), "Categoria não encontrada");
+
+        // The database refuses too (Restrict), but a message beats an exception — and
+        // deleting a category used to take its whole history with it.
+        if (await db.Transactions.AnyAsync(t => t.CategoryId == id && t.UserId == userId))
+            return Result.Fail(nameof(Category),
+                "Esta categoria tem lançamentos — mova os lançamentos para outra categoria antes de excluir");
+        if (await db.RecurringTransactions.AnyAsync(r => r.CategoryId == id && r.UserId == userId))
+            return Result.Fail(nameof(Category),
+                "Esta categoria é usada por recorrências — mude a categoria delas antes de excluir");
 
         db.Categories.Remove(category);
         await db.SaveChangesAsync();

@@ -2,12 +2,14 @@
 @inject UserAccountService Accounts
 @inject CurrentUser CurrentUser
 @inject AuthBypass Bypass
+@inject ExternalProviders Providers
+@inject ExternalLoginService ExternalLogins
 
-<PageTitle>Minha conta · Trust Finance</PageTitle>
+<PageTitle>Meu perfil · Bebop</PageTitle>
 
 <div class="page-header">
     <div>
-        <h1 class="page-title">Minha conta</h1>
+        <h1 class="page-title">Meu perfil</h1>
         <p class="page-subtitle">Seus dados de acesso</p>
     </div>
 </div>
@@ -59,6 +61,48 @@ else
     </section>
 
     <section class="card">
+        <h2 class="card-title">Entrar com Google ou GitHub</h2>
+        <p class="card-subtitle">
+            Conecte uma conta para entrar com um clique. A senha continua valendo — é o plano B
+            se a internet cair quando a sessão de 7 dias vencer.
+        </p>
+
+        @if (ExternalMessage is not null)
+        {
+            <p class="field-hint @(ExternalCode is "conectado" or "desconectado" ? "text-income" : "text-expense")" role="status">@ExternalMessage</p>
+        }
+
+        @if (Providers.Enabled.Count == 0)
+        {
+            <p class="page-status">
+                Nenhum provedor configurado nesta instalação. O passo a passo para criar as chaves está em
+                <span class="mono">docs/login-externo.md</span>.
+            </p>
+        }
+        else
+        {
+            <div class="external-list">
+                @foreach (var provider in Providers.Enabled)
+                {
+                    var link = _links.FirstOrDefault(l => l.Provider == provider.Scheme);
+                    <div class="progress-head external-row">
+                        <span>
+                            <strong>@provider.Label</strong>
+                            <span class="text-muted">@(link is null ? "não conectado" : $"{link.Email} · desde {link.LinkedAt.ToLocalTime():dd/MM/yyyy}")</span>
+                        </span>
+                        <form method="post" action="@(link is null ? $"conta/conectar/{provider.Slug}" : $"conta/desconectar/{provider.Slug}")" data-enhance="false">
+                            <AntiforgeryToken />
+                            <button type="submit" class="@(link is null ? "btn-soft" : "btn-ghost")">
+                                @(link is null ? $"Conectar {provider.Label}" : "Desconectar")
+                            </button>
+                        </form>
+                    </div>
+                }
+            </div>
+        }
+    </section>
+
+    <section class="card">
         <h2 class="card-title">Senha</h2>
         <p class="card-subtitle">A senha atual é pedida mesmo com a sessão aberta</p>
 
@@ -90,6 +134,18 @@ else
         <ErrorList Messages="_passwordErrors" />
     </section>
 
+    <section class="card">
+        <h2 class="card-title">Sessões</h2>
+        <p class="card-subtitle">
+            Cada login vale 7 dias. Se você entrou em outro computador ou acha que alguém usou sua conta,
+            encerre todas as sessões — inclusive esta.
+        </p>
+        <form method="post" action="conta/sair-de-todos" data-enhance="false">
+            <AntiforgeryToken />
+            <button type="submit" class="btn-ghost btn-danger">Sair de todos os dispositivos</button>
+        </form>
+    </section>
+
     @if (_signOutNeeded is not null)
     {
         <section class="card">
@@ -119,12 +175,25 @@ else
     private bool _savingPassword;
     private bool _profileSaved;
 
+    private List<ExternalLogin> _links = [];
+
+    [SupplyParameterFromQuery(Name = "externo")]
+    public string? ExternalCode { get; set; }
+
+    [SupplyParameterFromQuery(Name = "provedor")]
+    public string? ExternalProvider { get; set; }
+
+    private string? ExternalMessage => ExternalAuth.MessageFor(ExternalCode, ExternalProvider, Providers);
+
     private List<string> _profileErrors = [];
     private List<string> _passwordErrors = [];
     private string? _signOutNeeded;
 
     protected override async Task OnInitializedAsync()
     {
+        if (!Bypass.Enabled)
+            _links = await ExternalLogins.GetForUserAsync(await CurrentUser.IdAsync());
+
         if (Bypass.Enabled)
         {
             _loading = false;
@@ -174,7 +243,7 @@ else
         else
         {
             _password = new PasswordForm();
-            _signOutNeeded = "A senha foi alterada. Entre de novo com ela.";
+            _signOutNeeded = "A senha foi alterada e todas as sessões abertas, em qualquer aparelho, foram encerradas. Entre de novo com a senha nova.";
         }
 
         _savingPassword = false;

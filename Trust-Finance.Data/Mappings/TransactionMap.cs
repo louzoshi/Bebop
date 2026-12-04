@@ -38,7 +38,7 @@ public class TransactionMap : IEntityTypeConfiguration<Transaction>
         builder.HasOne(t => t.Category)
             .WithMany(c => c.Transactions)
             .HasForeignKey(t => t.CategoryId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.Restrict);
 
         builder.HasOne(t => t.User)
             .WithMany(u => u.Transactions)

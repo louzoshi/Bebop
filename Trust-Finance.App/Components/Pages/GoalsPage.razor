@@ -10,14 +10,16 @@
 @inject UiState Ui
 @inject TimeProvider Clock
 
-<PageTitle>Metas · Trust Finance</PageTitle>
+<PageTitle>Metas · Bebop</PageTitle>
 
 <div class="page-header">
     <div>
         <h1 class="page-title">Metas</h1>
-        <p class="page-subtitle">Orçamento por categoria, aporte mensal e reserva de emergência</p>
+        <p class="page-subtitle">Seus objetivos, orçamento por categoria, aporte mensal e reserva de emergência</p>
     </div>
 </div>
+
+<SavingsGoalsSection />
 
 @if (_settings is null)
 {

@@ -1,3 +1,6 @@
+using Microsoft.EntityFrameworkCore;
+using TrustFinance.Data;
+using TrustFinance.Domain.Entities;
 using TrustFinance.App.Services;
 using TrustFinance.Tests.Fixtures;
 
@@ -110,5 +113,135 @@ public class CategoryServiceTests : IDisposable
 
         result.Failed.Should().BeTrue();
         result.Messages.Should().ContainSingle().Which.Should().Contain("Já existe");
+    }
+}
+
+public class CategoryDefaultsTests : IDisposable
+{
+    private readonly SqliteDatabase _db = new();
+    private readonly CategoryService _service;
+
+    public CategoryDefaultsTests() => _service = new CategoryService(_db);
+
+    public void Dispose() => _db.Dispose();
+
+    [Fact]
+    public async Task EnsureDefaults_Should_Seed_A_User_With_None()
+    {
+        await _service.EnsureDefaultsAsync(_db.Ada);
+
+        var names = (await _service.GetAllAsync(_db.Ada)).Select(c => c.Name);
+        names.Should().BeEquivalentTo(CategoryService.Defaults);
+    }
+
+    [Fact]
+    public async Task EnsureDefaults_Should_Leave_A_User_With_Categories_Alone()
+    {
+        await _service.CreateAsync("Viagem", _db.Ada);
+
+        await _service.EnsureDefaultsAsync(_db.Ada);
+        await _service.EnsureDefaultsAsync(_db.Ada);
+
+        (await _service.GetAllAsync(_db.Ada)).Select(c => c.Name).Should().Equal("Viagem");
+    }
+
+    [Fact]
+    public async Task EnsureDefaults_Should_Not_Touch_Other_Users()
+    {
+        await _service.EnsureDefaultsAsync(_db.Ada);
+
+        (await _service.GetAllAsync(_db.Bob)).Should().BeEmpty();
+    }
+}
+
+/// <summary>
+/// A real file, so two contexts can hold their own connections and genuinely race —
+/// the shared in-memory connection of <see cref="SqliteDatabase"/> cannot be used from
+/// two threads at once.
+/// </summary>
+public sealed class FileDatabase : IDbContextFactory<TrustFinanceDbContext>, IDisposable
+{
+    private readonly string _path = Path.Combine(Path.GetTempPath(), $"tf-test-{Guid.NewGuid():N}.db");
+    private readonly DbContextOptions<TrustFinanceDbContext> _options;
+
+    public int UserId { get; }
+
+    public FileDatabase()
+    {
+        _options = new DbContextOptionsBuilder<TrustFinanceDbContext>()
+            .UseSqlite($"Data Source={_path};Pooling=False")
+            .Options;
+
+        using var db = CreateDbContext();
+        db.Database.Migrate();
+        var user = new User("Ada", "ada@example.com", "hash");
+        db.Users.Add(user);
+        db.SaveChanges();
+        UserId = user.Id;
+    }
+
+    public TrustFinanceDbContext CreateDbContext() => new(_options);
+
+    public void Dispose()
+    {
+        foreach (var file in new[] { _path, _path + "-wal", _path + "-shm" })
+            if (File.Exists(file)) File.Delete(file);
+    }
+}
+
+public class CategoryDefaultsRaceTests : IDisposable
+{
+    private readonly FileDatabase _db = new();
+
+    public void Dispose() => _db.Dispose();
+
+    [Fact]
+    public async Task EnsureDefaults_Should_Survive_Two_Screens_Opening_At_Once()
+    {
+        // The dashboard and the ledger both seed on first open; on a new account they can
+        // run together. Neither may throw, and the user ends up with one set.
+        for (var round = 0; round < 5; round++)
+        {
+            await using (var db = _db.CreateDbContext())
+                await db.Categories.Where(c => c.UserId == _db.UserId).ExecuteDeleteAsync();
+
+            var a = new CategoryService(_db);
+            var b = new CategoryService(_db);
+
+            await FluentActions.Awaiting(() => Task.WhenAll(
+                    Task.Run(() => a.EnsureDefaultsAsync(_db.UserId)),
+                    Task.Run(() => b.EnsureDefaultsAsync(_db.UserId))))
+                .Should().NotThrowAsync();
+
+            (await a.GetAllAsync(_db.UserId)).Should().HaveCount(CategoryService.Defaults.Count);
+        }
+    }
+}
+
+public class AccountDefaultRaceTests : IDisposable
+{
+    private readonly FileDatabase _db = new();
+
+    public void Dispose() => _db.Dispose();
+
+    [Fact]
+    public async Task The_First_Account_Should_Survive_Two_Screens_Opening_At_Once()
+    {
+        for (var round = 0; round < 5; round++)
+        {
+            await using (var db = _db.CreateDbContext())
+                await db.Accounts.Where(a => a.UserId == _db.UserId).ExecuteDeleteAsync();
+
+            var clock = TimeProvider.System;
+            var a = new AccountService(_db, clock);
+            var b = new AccountService(_db, clock);
+
+            var results = await Task.WhenAll(
+                Task.Run(() => a.GetAllAsync(_db.UserId)),
+                Task.Run(() => b.GetAllAsync(_db.UserId)));
+
+            results.Should().AllSatisfy(r => r.Should().ContainSingle().Which.Name.Should().Be(AccountService.DefaultName));
+            results[0][0].Id.Should().Be(results[1][0].Id, "both screens must use the same account");
+        }
     }
 }
