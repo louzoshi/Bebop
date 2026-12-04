@@ -1,4 +1,7 @@
-# Trust Finance
+# Bebop
+
+*Finanças de bordo* — formerly Trust Finance. The C# projects and namespaces keep the
+`TrustFinance` name; only what the user sees is called Bebop (users are "cowboys").
 
 Personal finance and investing for someone living in Brazil, as a single **.NET 10
 Blazor Server** app. It tracks what comes in and goes out across accounts and cards,
@@ -68,8 +71,8 @@ SDK image and ships only the runtime, runs as the non-root account the .NET imag
 provides, and serves HTTP on 8080 behind whatever terminates TLS.
 
 ```bash
-docker build -t trust-finance .
-docker run -p 8080:8080 -e Auth__Bypass=true -e Demo__Enabled=true trust-finance
+docker build -t bebop .
+docker run -p 8080:8080 -e Auth__Bypass=true -e Demo__Enabled=true bebop
 ```
 
 On Fly.io, where `fly.toml` already carries the demo flags and forces HTTPS:
@@ -164,7 +167,7 @@ became a product for more than one machine: [docs/decisions.md](docs/decisions.m
   one address close the form to that address for the same fifteen — the first
   stops a password being guessed, the second stops one attempt each against a
   list of accounts, which never trips any single lockout.
-- **Minha conta** — change the display name, the email and the password. The
+- **Meu perfil** — change the display name, the email and the password. The
   current password is asked for even with the session open, because a cookie
   left on a borrowed machine would otherwise be enough to take the account over;
   and since a cookie can only be rewritten on a real HTTP response, the screen
@@ -303,8 +306,32 @@ without anyone running a migration by hand.
 
 A single SQLite file in the per-user data folder:
 
-- Linux — `~/.local/share/TrustFinance/trustfinance.db`
-- Windows — `%LOCALAPPDATA%\TrustFinance\trustfinance.db`
+- Linux — `~/.local/share/Bebop/trustfinance.db`
+- Windows — `%LOCALAPPDATA%\Bebop\trustfinance.db`
+
+An install from before the rename keeps working: when only the old `TrustFinance`
+folder holds a database, the app reads that one.
+
+### Installing it as a desktop app (Linux)
+
+```bash
+scripts/install-linux.sh              # install or update
+scripts/install-linux.sh --uninstall  # remove the app; the data stays
+```
+
+It builds the app into `~/.local/lib/bebop`, runs it as the user service `bebop.service`
+on `http://localhost:5062` (loopback only), and adds the `bebop` command (opens its own
+window), `bebop-admin` (`usuarios`, `criar <email> <nome>`, `senha <email>` — sign-up is
+closed in the app), and a Bebop icon in the app menu and on the desktop. Every run backs
+the database up first and goes back to the previous version if the new one does not
+answer on `/health`.
+
+Upgrading from a Trust Finance install migrates it: the old service is stopped, the
+database backed up, `~/.local/share/TrustFinance` moved to `~/.local/share/Bebop` (only
+if that does not exist yet) and `~/.config/trust-finance/oauth.env` to
+`~/.config/bebop/oauth.env`. The old service, commands and icons are removed only once
+Bebop answers; if anything fails first, everything moves back and the old app restarts.
+Google/GitHub sign-in setup: [docs/login-externo.md](docs/login-externo.md).
 
 To point somewhere else — a scratch database, a copy you want to poke at —
 override the connection string:
