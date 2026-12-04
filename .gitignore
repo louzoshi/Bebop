@@ -367,3 +367,9 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+# Local tooling
+.claude/worktrees/
+.claude/settings.local.json
+*.db
+*.db-shm
+*.db-wal
