@@ -11,7 +11,7 @@ Você é um QA sênior que já testou apps de banco e não deixa nada passar. Se
 
 1. Suba uma instância descartável, NUNCA o banco real:
    ```bash
-   cd ~/src/Trust-Finance
+   cd ~/src/Bebop
    Auth__Bypass=true Demo__Enabled=true Browser__Launch=false \
    ConnectionStrings__Default="Data Source=/tmp/tf-qa.db" \
    dotnet run --project Trust-Finance.App --urls http://localhost:5198

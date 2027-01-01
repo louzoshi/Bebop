@@ -49,8 +49,8 @@ yield on cost](docs/images/carteira.png)
 ## See it running
 
 ```bash
-git clone https://github.com/louzoshi/Trust-Finance.git
-cd Trust-Finance
+git clone https://github.com/louzoshi/Bebop.git
+cd Bebop
 Auth__Bypass=true Demo__Enabled=true dotnet run --project Trust-Finance.App
 ```
 

@@ -105,6 +105,7 @@ Referência: a nave de Cowboy Bebop. Os usuários são os **cowboys**.
 - [x] Comandos: `bebop` (abre o app) e `bebop-admin` (antigo trust-finance-admin). Serviço systemd `bebop.service`, app em `~/.local/lib/bebop`, `.desktop` `bebop.desktop` (inclusive na área de trabalho).
 - [x] Migração da instalação: o instalador remove o serviço, os atalhos e os comandos antigos `trust-finance*`; move `~/.config/trust-finance/oauth.env` → `~/.config/bebop/oauth.env`; move a pasta de dados `~/.local/share/TrustFinance` → `~/.local/share/Bebop` SÓ depois de um backup e só se o destino não existir (o app procura no lugar novo e, se não achar, no antigo). A porta 5062 continua (as URLs do Google/GitHub não mudam).
 - [x] Não renomear agora os namespaces/projetos C# (`TrustFinance.*`) nem o repositório no GitHub: isso fica para o dono decidir.
+- [x] Repositório no GitHub e pasta local renomeados para `Bebop` em 01/01/2027. Os projetos C# seguem com o nome antigo.
 - [x] Atualizar README, docs/login-externo.md e as skills/agentes que citam os nomes antigos.
 
 ## 12. Estudos (decisão do dono em 01/01/2027)
