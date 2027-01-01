@@ -42,6 +42,8 @@ public class FreelanceAndGoalsFlowTests(BrowserFixture fixture)
         await Assertions.Expect(row.GetByText("Pago", new() { Exact = true })).ToBeVisibleAsync();
 
         var ledger = await OpenAsync("/lancamentos");
+        // The ledger opens on this month; two days ago is last month on the 1st and 2nd.
+        await ledger.GetByRole(AriaRole.Button, new() { Name = "Tudo", Exact = true }).ClickAsync();
         var income = ledger.Locator("tbody tr", new() { HasText = "Freela: Landing E2E (Estúdio Aurora)" });
         await Assertions.Expect(income).ToHaveCountAsync(1, new() { Timeout = 10_000 });
 
