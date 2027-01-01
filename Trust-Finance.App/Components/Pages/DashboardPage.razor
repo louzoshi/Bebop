@@ -7,6 +7,7 @@
 @inject BudgetService Budgets
 @inject FreelanceService Freelance
 @inject SavingsGoalService SavingsGoals
+@inject StudyService Studies
 @inject CurrentUser CurrentUser
 @inject ThemeState Theme
 @inject TimeProvider Clock
@@ -84,7 +85,7 @@ else
         </section>
     </div>
 
-    @if (_jobs.Count > 0 || _goals.Count > 0)
+    @if (_jobs.Count > 0 || _goals.Count > 0 || _studies.Count > 0)
     {
         <div class="split-grid">
             @if (_jobs.Count > 0)
@@ -144,6 +145,28 @@ else
                             </div>
                             <div class="progress">
                                 <div class="progress-bar @(view.Plan.OnTrack == false ? "near" : "")" style="width: @Width(view.Plan.Percent)"></div>
+                            </div>
+                        </div>
+                    }
+                </section>
+            }
+
+            @if (_studies.Count > 0)
+            {
+                <section class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">Estudos</h2>
+                        <a href="estudos" class="card-link">Ver todos</a>
+                    </div>
+                    @foreach (var study in _studies.Take(3))
+                    {
+                        <div class="progress-row">
+                            <div class="progress-head">
+                                <span>@study.Title</span>
+                                <span class="text-muted">@study.Percent.ToString("0")%@(study.DueDate is { } due ? $" · até {due:dd/MM}" : "")</span>
+                            </div>
+                            <div class="progress">
+                                <div class="progress-bar" style="width: @Width(study.Percent)"></div>
                             </div>
                         </div>
                     }
@@ -265,6 +288,7 @@ else
     private List<FreelanceJob> _jobs = [];
     private FreelanceSummary _freelance = new(0, 0, 0, 0);
     private List<GoalView> _goals = [];
+    private List<StudyItem> _studies = [];
 
     private string NetWorthHint
     {
@@ -334,6 +358,7 @@ else
         _jobs = await Freelance.GetAllAsync(userId);
         _freelance = FreelanceSummary.From(_jobs, today);
         (_goals, _) = await SavingsGoals.GetPlansAsync(userId);
+        _studies = (await Studies.GetAllAsync(userId)).Where(s => !s.IsCompleted).ToList();
 
         // The dashboard only has nothing to say when every ledger is empty.
         _empty = transactions.Count == 0 && _portfolio.IsEmpty && _fixedIncome.IsEmpty;

@@ -26,6 +26,7 @@ public class TrustFinanceDbContext(DbContextOptions<TrustFinanceDbContext> optio
     public DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
     public DbSet<FreelanceJob> FreelanceJobs => Set<FreelanceJob>();
     public DbSet<SavingsGoal> SavingsGoals => Set<SavingsGoal>();
+    public DbSet<StudyItem> StudyItems => Set<StudyItem>();
     public DbSet<ExternalLogin> ExternalLogins => Set<ExternalLogin>();
 
     /// <summary>
@@ -59,6 +60,7 @@ public class TrustFinanceDbContext(DbContextOptions<TrustFinanceDbContext> optio
         modelBuilder.ApplyConfiguration(new AuditEntryMap());
         modelBuilder.ApplyConfiguration(new FreelanceJobMap());
         modelBuilder.ApplyConfiguration(new SavingsGoalMap());
+        modelBuilder.ApplyConfiguration(new StudyItemMap());
         modelBuilder.ApplyConfiguration(new ExternalLoginMap());
 
         base.OnModelCreating(modelBuilder);

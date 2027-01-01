@@ -76,6 +76,10 @@ Requisitos do dono: entrar com Gmail e GitHub; continuar usando se a internet ca
 - [x] `docs/login-externo.md`: passo a passo para criar o OAuth app no Google Cloud (redirect `http://localhost:5062/signin-google`) e no GitHub (callback `http://localhost:5062/signin-github`) e onde colar as chaves.
 - [x] Feito em 03/12/2026: migração `ExternalLogins`, `ExternalAuth` (endpoints `/entrar/{provedor}`, `/conta/conectar|desconectar/{provedor}`, `/entrar/concluir`), seção em Minha conta, testes (13 HTTP + 9 de serviço). Ensaio em produção no `tf-test`: cookie 7,00 dias Secure/HttpOnly, botão só com chave, redirect para o Google com `/signin-google`. Bug achado e corrigido: `/\host` passava no filtro de URL de retorno (login por senha também).
 - [x] Instalação real atualizada 19:36; `~/.config/trust-finance/oauth.env` criado vazio (600). Falta o dono criar as chaves (docs/login-externo.md).
+- [x] GitHub sem senha (decisão do dono em 04/12/2026): `Auth:GitHub:AllowedLogins` (env `Auth__GitHub__AllowedLogins`, vírgulas, sem diferença de maiúsculas). Identidade não vinculada + usuário do GitHub na lista + e-mail verificado → cria usuário NOVO (nome = usuário do GitHub, e-mail verificado, sem senha), vincula pelo id numérico e entra (7 dias). E-mail já usado por outro usuário → recusa ("Já existe um usuário…"), sem fundir. Fora da lista ou lista vazia → como antes. Google não muda. Testes: 10 de serviço + 6 HTTP com GitHub falso no backchannel. Modelo do `oauth.env` e `docs/login-externo.md` atualizados.
+- [x] Revisão do auto-cadastro: conta sem senha não desconecta a última forma de entrar (serviço recusa, Meu perfil esconde o botão, sem a frase "senha continua funcionando"); Meu perfil sem senha mostra `bebop-admin senha <email>` no lugar do formulário; lista aceita `@usuario`; dica do Google mantida no login; instalador só avisa se o `oauth.env` existente não tiver `Auth__GitHub__AllowedLogins`; teste de corrida do cadastro (arquivo temporário, duas conexões).
+- [x] Tela de login: "ou / Continuar com GitHub" agora fica dentro do cartão "Embarcar", abaixo do botão (antes era um segundo cartão ao lado, desalinhado).
+- [x] `Auth__GitHub__AllowedLogins` preenchido no `~/.config/bebop/oauth.env` e instalação real atualizada em 01/01/2027.
 
 ## Correções da revisão de segurança do login
 - [x] 🔴 Cadastro fechado por padrão (`Auth:AllowRegistration=false`): `/registrar` responde 404 (GET e POST), link "Crie uma" some. Usuários vêm do `trust-finance-admin` (usuarios | criar | senha; senha lida sem eco).
@@ -102,3 +106,13 @@ Referência: a nave de Cowboy Bebop. Os usuários são os **cowboys**.
 - [x] Migração da instalação: o instalador remove o serviço, os atalhos e os comandos antigos `trust-finance*`; move `~/.config/trust-finance/oauth.env` → `~/.config/bebop/oauth.env`; move a pasta de dados `~/.local/share/TrustFinance` → `~/.local/share/Bebop` SÓ depois de um backup e só se o destino não existir (o app procura no lugar novo e, se não achar, no antigo). A porta 5062 continua (as URLs do Google/GitHub não mudam).
 - [x] Não renomear agora os namespaces/projetos C# (`TrustFinance.*`) nem o repositório no GitHub: isso fica para o dono decidir.
 - [x] Atualizar README, docs/login-externo.md e as skills/agentes que citam os nomes antigos.
+
+## 12. Estudos (decisão do dono em 01/01/2027)
+Acompanhar o avanço acadêmico do ano. Escopo escolhido: cursos, certificados, livros e TCC/pesquisa (sem notas, agenda de provas nem horas de estudo).
+- [x] `StudyItem` (total em %, aulas, horas, páginas ou capítulos; prazo, instituição e link http/https opcionais), `StudySummary`, `StudyService`, migração `Studies`.
+- [x] Página `/estudos` no menu principal: em andamento, concluídos no ano, atrasados; "Registrar avanço" com data, "Concluí", ritmo por semana até o prazo. Cartão na Visão geral.
+- [x] Testes de domínio, serviço, página e navegador. Migração ensaiada numa cópia do banco real.
+
+## Para resolver
+- [ ] `Microsoft.Extensions.Validation` 10.0.0 (dependência indireta) tem vulnerabilidade alta (GHSA-rqwp-67g9-2w53); o passo de vulnerabilidades do CI reprova.
+- [ ] `QuickAddFlowTests.An_Income_Typed_With_Comma…` falhou uma vez em 01/01/2027 e não se repetiu; causa não encontrada.

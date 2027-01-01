@@ -24,6 +24,7 @@ public class PageTests(TrustFinanceApp app) : IClassFixture<TrustFinanceApp>
     [InlineData("/mercado")]
     [InlineData("/metas")]
     [InlineData("/freelas")]
+    [InlineData("/estudos")]
     [InlineData("/configuracoes")]
     [InlineData("/perfil")]
     [InlineData("/auditoria")]

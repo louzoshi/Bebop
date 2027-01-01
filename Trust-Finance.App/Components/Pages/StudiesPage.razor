@@ -1,0 +1,350 @@
+@page "/estudos"
+@inject StudyService Studies
+@inject CurrentUser CurrentUser
+@inject TimeProvider Clock
+
+<PageTitle>Estudos · Bebop</PageTitle>
+
+<div class="page-header">
+    <div>
+        <h1 class="page-title">Estudos</h1>
+        <p class="page-subtitle">Cursos, certificados, livros e pesquisa: quanto falta e até quando</p>
+    </div>
+    @if (!_formOpen)
+    {
+        <button type="button" class="btn-primary" @onclick="() => Open(null)">Novo estudo</button>
+    }
+</div>
+
+@if (_formOpen)
+{
+    <section class="card">
+        <h2 class="card-title">@(_editing is null ? "Novo estudo" : "Editar estudo")</h2>
+        <form class="inline-form" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+            <label>
+                Nome
+                <input type="text" maxlength="@StudyItem.MaxTitleLength" placeholder="Ex.: Inglês B2"
+                       @bind="_title" @bind:event="oninput" />
+            </label>
+            <label>
+                Tipo
+                <select @bind="_kind">
+                    @foreach (var kind in Enum.GetValues<StudyKind>())
+                    {
+                        <option value="@kind">@KindLabel(kind)</option>
+                    }
+                </select>
+            </label>
+            <label>
+                Medir em
+                <select @bind="_unit">
+                    @foreach (var unit in Enum.GetValues<StudyUnit>())
+                    {
+                        <option value="@unit">@(unit == StudyUnit.Percent ? "% concluído" : UnitLabel(unit, 2))</option>
+                    }
+                </select>
+            </label>
+            @if (_unit != StudyUnit.Percent)
+            {
+                <label>
+                    Total de @UnitLabel(_unit, 2)
+                    <input type="number" min="1" max="@StudyItem.MaxTotal" step="1" @bind="_total" @bind:event="oninput" />
+                </label>
+            }
+            <label>
+                Prazo (opcional)
+                <input type="date" @bind="_due" />
+            </label>
+            <label>
+                Instituição (opcional)
+                <input type="text" maxlength="@StudyItem.MaxInstitutionLength" placeholder="Ex.: Alura, USP"
+                       @bind="_institution" @bind:event="oninput" />
+            </label>
+            <label>
+                Link do curso ou certificado (opcional)
+                <input type="url" maxlength="@StudyItem.MaxLinkLength" placeholder="https://"
+                       @bind="_link" @bind:event="oninput" />
+            </label>
+            <div class="form-actions">
+                <button type="submit" class="btn-primary" disabled="@_busy">@(_editing is null ? "Criar" : "Salvar")</button>
+                <button type="button" class="btn-ghost" @onclick="Close">Cancelar</button>
+            </div>
+        </form>
+        <ErrorList Messages="_formErrors" />
+    </section>
+}
+
+<ErrorList Messages="_errors" />
+
+@if (_items is null)
+{
+    <p class="page-status">Carregando…</p>
+}
+else if (_items.Count == 0)
+{
+    @if (!_formOpen)
+    {
+        <div class="empty-state card">
+            <h2>O que você vai estudar este ano?</h2>
+            <p>
+                Cadastre um curso, um certificado, um livro ou o TCC. Com um prazo, o app diz
+                quanto fazer por semana para terminar a tempo.
+            </p>
+        </div>
+    }
+}
+else
+{
+    <div class="stat-row">
+        <StatTile Label="Em andamento" Value="@_summary.InProgress.ToString()" />
+        <StatTile Label="@($"Concluídos em {Today.Year}")" Value="@_summary.CompletedThisYear.ToString()" Tone="StatTile.StatTone.Income" />
+        <StatTile Label="Atrasados" Value="@_summary.Late.ToString()"
+                  Tone="@(_summary.Late > 0 ? StatTile.StatTone.Expense : StatTile.StatTone.Neutral)" />
+    </div>
+
+    @foreach (var (heading, group) in Groups)
+    {
+        <section class="card">
+            <h2 class="card-title">@heading</h2>
+            <div class="goal-list">
+                @foreach (var item in group)
+                {
+                    <article class="goal study" @key="item.Id">
+                        <div class="progress-head">
+                            <span>
+                                <strong>@item.Title</strong>
+                                <span class="text-muted">@Subtitle(item)</span>
+                            </span>
+                            <span>@Amount(item)</span>
+                        </div>
+                        <div class="progress">
+                            <div class="progress-bar @(item.IsLate(Today) ? "near" : null)" style="width: @Width(item.Percent)"></div>
+                        </div>
+                        <p class="goal-plan">@Describe(item)</p>
+
+                        <div class="form-actions">
+                            @if (_progressFor == item.Id)
+                            {
+                                <label>
+                                    @(item.Unit == StudyUnit.Percent ? "% concluído" : $"{Capital(UnitLabel(item.Unit, 2))} até agora")
+                                    <input class="goal-deposit-input" type="number" min="0" max="@item.Total" step="1"
+                                           @bind="_done" @bind:event="oninput" />
+                                </label>
+                                <label>
+                                    Data
+                                    <input type="date" max="@Today.ToString("yyyy-MM-dd")" @bind="_on" />
+                                </label>
+                                <button type="button" class="btn-primary" disabled="@_busy" @onclick="() => SetProgressAsync(item, _done)">Salvar progresso</button>
+                                <button type="button" class="btn-ghost" disabled="@_busy" @onclick="() => SetProgressAsync(item, item.Total)">Concluí</button>
+                                <button type="button" class="btn-ghost" @onclick="() => _progressFor = null">Fechar</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="btn-soft" @onclick="() => OpenProgress(item)">@(item.IsCompleted ? "Reabrir" : "Registrar avanço")</button>
+                                <button type="button" class="btn-ghost" @onclick="() => Open(item)">Editar</button>
+                                @if (item.Link is { } link)
+                                {
+                                    <a class="btn-ghost" href="@link" target="_blank" rel="noopener noreferrer">Abrir link</a>
+                                }
+                                <ConfirmButton Message="@($"Excluir o estudo \"{item.Title}\"?")" OnConfirmed="() => DeleteAsync(item)">Excluir</ConfirmButton>
+                            }
+                        </div>
+                    </article>
+                }
+            </div>
+        </section>
+    }
+}
+
+@code {
+    private int _userId;
+    private List<StudyItem>? _items;
+    private StudySummary _summary = new(0, 0, 0);
+
+    private bool _formOpen;
+    private StudyItem? _editing;
+    private string _title = string.Empty;
+    private StudyKind _kind;
+    private StudyUnit _unit;
+    private int? _total;
+    private DateOnly? _due;
+    private string? _institution;
+    private string? _link;
+
+    private int? _progressFor;
+    private int? _done;
+    private DateOnly? _on;
+
+    private bool _busy;
+    private List<string> _errors = [];
+    private List<string> _formErrors = [];
+
+    private DateOnly Today => DateOnly.FromDateTime(Clock.GetLocalNow().DateTime);
+
+    private IEnumerable<(string Heading, List<StudyItem> Items)> Groups =>
+        new[]
+        {
+            ("Em andamento", _items!.Where(i => !i.IsCompleted).ToList()),
+            ("Concluídos", _items!.Where(i => i.IsCompleted).ToList())
+        }.Where(g => g.Item2.Count > 0);
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = await CurrentUser.IdAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _items = await Studies.GetAllAsync(_userId);
+        _summary = StudySummary.From(_items, Today);
+    }
+
+    private void Open(StudyItem? item)
+    {
+        _formOpen = true;
+        _editing = item;
+        _progressFor = null;
+        _errors = [];
+        _formErrors = [];
+        _title = item?.Title ?? string.Empty;
+        _kind = item?.Kind ?? StudyKind.Course;
+        _unit = item?.Unit ?? StudyUnit.Percent;
+        _total = item?.Unit == StudyUnit.Percent ? null : item?.Total;
+        _due = item?.DueDate;
+        _institution = item?.Institution;
+        _link = item?.Link;
+    }
+
+    private void Close()
+    {
+        _formOpen = false;
+        _editing = null;
+        _formErrors = [];
+    }
+
+    private void OpenProgress(StudyItem item)
+    {
+        _progressFor = item.Id;
+        _done = item.Done;
+        _on = Today;
+        _errors = [];
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy) return;
+        _busy = true;
+        _formErrors = [];
+        try
+        {
+            var result = _editing is null
+                ? await Studies.CreateAsync(new StudyItem(_title, _kind, _institution, _total ?? 0, _unit, _due, _link, _userId))
+                : await Studies.UpdateAsync(_editing.Id, _userId, _editing.Version, _title, _kind, _institution, _total ?? 0, _unit, _due, _link);
+
+            if (result.Failed)
+            {
+                _formErrors = result.Messages;
+                return;
+            }
+
+            Close();
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SetProgressAsync(StudyItem item, int? done)
+    {
+        if (_busy) return;
+        _busy = true;
+        _errors = [];
+        try
+        {
+            if (done is not { } amount || _on is not { } on)
+            {
+                _errors = ["Informe o progresso e a data"];
+                return;
+            }
+            if (on > Today)
+            {
+                _errors = ["A data não pode ser no futuro"];
+                return;
+            }
+
+            var result = await Studies.SetProgressAsync(item.Id, _userId, item.Version, amount, on);
+            if (result.Failed)
+                _errors = result.Messages;
+            else
+                _progressFor = null;
+
+            await LoadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task DeleteAsync(StudyItem item)
+    {
+        var result = await Studies.DeleteAsync(item.Id, _userId);
+        _errors = result.Messages;
+        if (_editing?.Id == item.Id)
+            Close();
+        await LoadAsync();
+    }
+
+    private static string Subtitle(StudyItem item) =>
+        " · " + KindLabel(item.Kind) + (item.Institution is { } place ? $" · {place}" : "");
+
+    private static string Amount(StudyItem item) => item.Unit == StudyUnit.Percent
+        ? $"{item.Done}%"
+        : $"{item.Done} de {item.Total} {UnitLabel(item.Unit, item.Total)}";
+
+    private string Describe(StudyItem item)
+    {
+        if (item.CompletedOn is { } completed)
+            return $"Concluído em {completed:dd/MM/yyyy}";
+
+        var left = item.Unit == StudyUnit.Percent ? $"{item.Remaining}%" : $"{item.Remaining} {UnitLabel(item.Unit, item.Remaining)}";
+        var text = $"{(item.Unit != StudyUnit.Percent && item.Remaining == 1 ? "Falta" : "Faltam")} {left}";
+
+        if (item.DueDate is not { } due)
+            return text;
+        if (item.IsLate(Today))
+            return $"{text} · o prazo ({due:dd/MM/yyyy}) já passou";
+
+        var pace = item.NeededPerWeek(Today) ?? 0;
+        return $"{text} · {pace}{(item.Unit == StudyUnit.Percent ? "%" : $" {UnitLabel(item.Unit, pace)}")} por semana até {due:dd/MM/yyyy}";
+    }
+
+    private static string KindLabel(StudyKind kind) => kind switch
+    {
+        StudyKind.Course => "Curso",
+        StudyKind.Certification => "Certificação",
+        StudyKind.Book => "Livro",
+        _ => "TCC ou pesquisa"
+    };
+
+    private static string UnitLabel(StudyUnit unit, int count) => (unit, count == 1) switch
+    {
+        (StudyUnit.Lessons, true) => "aula",
+        (StudyUnit.Lessons, _) => "aulas",
+        (StudyUnit.Hours, true) => "hora",
+        (StudyUnit.Hours, _) => "horas",
+        (StudyUnit.Pages, true) => "página",
+        (StudyUnit.Pages, _) => "páginas",
+        (StudyUnit.Chapters, true) => "capítulo",
+        (StudyUnit.Chapters, _) => "capítulos",
+        _ => "%"
+    };
+
+    private static string Capital(string text) => char.ToUpperInvariant(text[0]) + text[1..];
+
+    private static string Width(decimal percent) =>
+        ((double)Math.Clamp(percent, 0m, 100m)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
+}

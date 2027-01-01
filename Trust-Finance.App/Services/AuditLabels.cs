@@ -25,6 +25,7 @@ public static class AuditLabels
         ["Category"] = "Categoria",
         ["FreelanceJob"] = "Freela",
         ["SavingsGoal"] = "Meta",
+        ["StudyItem"] = "Estudo",
         ["ExternalLogin"] = "Login externo"
     };
 
@@ -51,6 +52,12 @@ public static class AuditLabels
         ["InstallmentNumber"] = "Parcela",
         ["Issuer"] = "Emissor",
         ["Kind"] = "Tipo",
+        ["CompletedOn"] = "Concluído em",
+        ["Done"] = "Feito",
+        ["Institution"] = "Instituição",
+        ["Link"] = "Link",
+        ["Total"] = "Total",
+        ["Unit"] = "Unidade",
         ["MaturityDate"] = "Vencimento",
         ["MonthlyLimit"] = "Limite mensal",
         ["Name"] = "Nome",

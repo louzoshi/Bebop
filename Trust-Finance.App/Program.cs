@@ -96,6 +96,7 @@ builder.Services.AddScoped<NotificationService>();
 builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<FreelanceService>();
 builder.Services.AddScoped<SavingsGoalService>();
+builder.Services.AddScoped<StudyService>();
 builder.Services.AddScoped<MarketData>();
 builder.Services.AddMemoryCache();
 
