@@ -37,6 +37,20 @@ public class User : Notifiable
     /// </summary>
     public static User Local(string name, string email) => new(name, email, string.Empty);
 
+    /// <summary>
+    /// An account opened by an allowed GitHub sign-in: named after the GitHub username, with
+    /// the provider's verified email and no password — it signs in through GitHub only, until
+    /// someone sets a password with the admin command. A username shorter than a valid name
+    /// (GitHub allows one or two characters) is suffixed so the account can still exist.
+    /// </summary>
+    public static User FromExternalSignUp(string username, string email)
+    {
+        var name = (username ?? string.Empty).Trim();
+        if (name.Length is > 0 and < MinNameLength)
+            name = $"{name} (GitHub)";
+        return new User(name, email, string.Empty);
+    }
+
     public int Id { get; private set; }
     public string Name { get; private set; } = string.Empty;
     public string Email { get; private set; } = string.Empty;
@@ -53,7 +67,10 @@ public class User : Notifiable
 
     private static string NewStamp() => Guid.NewGuid().ToString("N");
 
-    /// <summary>True when no password could ever match — the local bypass account.</summary>
+    /// <summary>
+    /// True when no password could ever match: the local bypass account, or an account that
+    /// was opened by an allowed GitHub sign-in and only enters through it.
+    /// </summary>
     public bool IsPasswordless => string.IsNullOrEmpty(PasswordHash);
 
     /// <summary>Consecutive failures since the last success or the last lockout.</summary>

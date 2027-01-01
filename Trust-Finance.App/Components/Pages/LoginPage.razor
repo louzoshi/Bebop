@@ -10,10 +10,15 @@
 @inject TimeProvider Clock
 @inject ExternalProviders Providers
 @inject RegistrationPolicy Registration
+@inject ExternalSignUpPolicy SignUp
 
 <PageTitle>Embarcar · Bebop</PageTitle>
 
-<EditForm Model="Form" OnValidSubmit="SignInAsync" FormName="login" class="auth-card">
+@* One card: the password form, then the provider buttons under "Embarcar". The provider
+   buttons are forms of their own, so they sit beside the EditForm inside the card rather
+   than nested in it. *@
+<div class="auth-card">
+<EditForm Model="Form" OnValidSubmit="SignInAsync" FormName="login" class="auth-form">
     <DataAnnotationsValidator />
     <div class="auth-brand">
         <span class="brand-mark" aria-hidden="true"></span>
@@ -51,24 +56,13 @@
     }
 
     <button type="submit" class="btn-primary">Embarcar</button>
-
-    @if (_registrationOpen)
-    {
-        <p class="auth-switch">
-            Primeira vez a bordo? <a href="registrar">Criar sua conta de cowboy</a>
-        </p>
-    }
-    @if (_hasRealUsers)
-    {
-        <p class="field-hint auth-hint">Esqueceu a senha? No terminal: <code>bebop-admin senha seu@email</code></p>
-    }
 </EditForm>
 
 @* Outside the password form: each provider button is its own small form posting to the
    endpoint that starts the round trip. Absent providers render nothing at all. *@
 @if (Providers.Enabled.Count > 0)
 {
-    <div class="auth-card auth-external">
+    <div class="auth-external">
         <div class="auth-divider"><span>ou</span></div>
         @foreach (var provider in Providers.Enabled)
         {
@@ -87,9 +81,35 @@
                 </button>
             </form>
         }
-        <p class="field-hint">Funciona só com contas já conectadas em Meu perfil.</p>
+        @if (SignUp.IsEmpty)
+        {
+            <p class="field-hint">Funciona só com contas já conectadas em Meu perfil.</p>
+        }
+        else
+        {
+            @* With an allow list, GitHub lets the listed usernames straight in; Google still does not. *@
+            <p class="field-hint">
+                @if (Providers.BySlug("google") is not null)
+                {
+                    @:Google: só contas já conectadas em Meu perfil.
+                }
+                GitHub: entra direto quem foi liberado nesta instalação.
+            </p>
+        }
     </div>
 }
+
+@if (_registrationOpen)
+{
+    <p class="auth-switch">
+        Primeira vez a bordo? <a href="registrar">Criar sua conta de cowboy</a>
+    </p>
+}
+@if (_hasRealUsers)
+{
+    <p class="field-hint auth-hint">Esqueceu a senha? No terminal: <code>bebop-admin senha seu@email</code></p>
+}
+</div>
 
 @code {
     [CascadingParameter]

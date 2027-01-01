@@ -2,6 +2,7 @@ using System.Net;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using TrustFinance.App.Services;
 using TrustFinance.IntegrationTests.Infrastructure;
 
 namespace TrustFinance.IntegrationTests.Api;
@@ -23,6 +24,239 @@ public class ExternalLoginTests
             ["Auth:GitHub:ClientSecret"] = "test-github-secret"
         }
     };
+
+    private static TrustFinanceApp WithGitHub(FakeGitHub github, string? allowedLogins) => new()
+    {
+        BypassAuth = false,
+        GitHub = github,
+        Settings = allowedLogins is null
+            ? new() { ["Auth:GitHub:ClientId"] = "test-github-id", ["Auth:GitHub:ClientSecret"] = "test-github-secret" }
+            : new()
+            {
+                ["Auth:GitHub:ClientId"] = "test-github-id",
+                ["Auth:GitHub:ClientSecret"] = "test-github-secret",
+                ["Auth:GitHub:AllowedLogins"] = allowedLogins
+            }
+    };
+
+    /// <summary>
+    /// "Continuar com GitHub" end to end: the button's post, GitHub sending the browser back
+    /// to /signin-github with a code, and the app's own /entrar/concluir. Returns where that
+    /// last step redirected and the session cookie it set, if any.
+    /// </summary>
+    private static async Task<(string Location, string? Session)> ContinueWithGitHubAsync(TrustFinanceApp app, HttpClient? browser = null)
+    {
+        var client = browser ?? Browser(app);
+        var token = Html.AntiforgeryToken(await client.GetStringAsync("/login"))!;
+
+        var challenge = await client.PostAsync("/entrar/github", new FormUrlEncodedContent(
+            [new("__RequestVerificationToken", token)]));
+        challenge.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        var state = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(challenge.Headers.Location!.Query)["state"].ToString();
+
+        var callback = await client.GetAsync($"/signin-github?code=fake-code&state={Uri.EscapeDataString(state)}");
+        callback.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        callback.Headers.Location!.OriginalString.Should().EndWith("/entrar/concluir");
+
+        var done = await client.GetAsync("/entrar/concluir");
+        done.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        var session = (done.Headers.TryGetValues("Set-Cookie", out var set) ? set : [])
+            .FirstOrDefault(c => c.StartsWith("tf.auth=") && !c.Contains("expires=Thu, 01 Jan 1970"));
+        return (done.Headers.Location!.OriginalString, session);
+    }
+
+    // https so the handler's Secure correlation cookie travels back, as it does in a browser on
+    // localhost. Keeps cookies, so after the round trip it is signed in.
+    private static HttpClient Browser(TrustFinanceApp app) =>
+        app.CreateClient(new Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactoryClientOptions
+        {
+            AllowAutoRedirect = false,
+            BaseAddress = new Uri("https://localhost")
+        });
+
+    [Fact]
+    public async Task A_Passwordless_Account_Should_Not_Be_Offered_To_Lock_Itself_Out()
+    {
+        await using var app = WithGitHub(new FakeGitHub(), "spike");
+        var browser = Browser(app);
+        await ContinueWithGitHubAsync(app, browser);
+
+        var html = await browser.GetStringAsync("/perfil");
+        var text = Html.Text(html);
+
+        text.Should().Contain("Única forma de entrar").And.NotContain("Desconectar");
+        html.Should().NotContain("conta/desconectar/github");
+        text.Should().Contain("bebop-admin senha spike@bebop.dev");
+        text.Should().NotContain("Alterar senha").And.NotContain("A senha continua valendo");
+
+        // A hand-made post is refused too, and the link stays.
+        var token = Html.AntiforgeryToken(html)!;
+        var response = await browser.PostAsync("/conta/desconectar/github", new FormUrlEncodedContent(
+            [new("__RequestVerificationToken", token)]));
+        response.Headers.Location!.OriginalString.Should().Be("/perfil?externo=ultimo-acesso&provedor=github");
+
+        var user = (await UsersAsync(app)).Single();
+        (await LinksAsync(app, user.Id)).Should().ContainSingle();
+        var refused = Html.Text(await browser.GetStringAsync(response.Headers.Location.OriginalString));
+        refused.Should().Contain("Esta conta entra só pelo GitHub. Para desconectar, defina antes uma senha no terminal: bebop-admin senha spike@bebop.dev");
+        refused.Should().NotContain("continua funcionando");
+    }
+
+    [Fact]
+    public async Task With_An_Allow_List_The_Google_Hint_Should_Stay()
+    {
+        await using var app = new TrustFinanceApp
+        {
+            BypassAuth = false,
+            Settings = new()
+            {
+                ["Auth:Google:ClientId"] = "test-google-id.apps.googleusercontent.com",
+                ["Auth:Google:ClientSecret"] = "test-google-secret",
+                ["Auth:GitHub:ClientId"] = "test-github-id",
+                ["Auth:GitHub:ClientSecret"] = "test-github-secret",
+                ["Auth:GitHub:AllowedLogins"] = "@spike"
+            }
+        };
+
+        var text = Html.Text(await app.CreatePlainClient().GetStringAsync("/login"));
+
+        text.Should().Contain("Google: só contas já conectadas em Meu perfil.")
+            .And.Contain("GitHub: entra direto quem foi liberado nesta instalação.");
+    }
+
+    [Fact]
+    public async Task Without_An_Allow_List_The_Hint_Should_Be_The_Old_One()
+    {
+        await using var app = WithProviders();
+
+        Html.Text(await app.CreatePlainClient().GetStringAsync("/login"))
+            .Should().Contain("Funciona só com contas já conectadas em Meu perfil.");
+    }
+
+    private static async Task<List<TrustFinance.Domain.Entities.User>> UsersAsync(TrustFinanceApp app)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<UserAccountService>().GetAllAsync();
+    }
+
+    private static async Task<List<TrustFinance.Domain.Entities.ExternalLogin>> LinksAsync(TrustFinanceApp app, int userId)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ExternalLoginService>().GetForUserAsync(userId);
+    }
+
+    [Fact]
+    public async Task An_Allowed_GitHub_Login_Should_Create_The_User_And_Sign_In()
+    {
+        await using var app = WithGitHub(new FakeGitHub { Login = "Spike" }, "spike, faye");
+
+        var (location, session) = await ContinueWithGitHubAsync(app);
+
+        location.Should().Be("/");
+        session.Should().NotBeNull("signed in straight away");
+        var expires = DateTimeOffset.Parse(session!.Split(';').Select(p => p.Trim())
+            .Single(p => p.StartsWith("expires=", StringComparison.OrdinalIgnoreCase))["expires=".Length..]);
+        expires.Should().BeCloseTo(DateTimeOffset.UtcNow.AddDays(7), TimeSpan.FromMinutes(2), "the same week as any sign-in");
+
+        var user = (await UsersAsync(app)).Should().ContainSingle().Subject;
+        user.Name.Should().Be("Spike");
+        user.Email.Should().Be("spike@bebop.dev");
+        user.IsPasswordless.Should().BeTrue();
+        (await LinksAsync(app, user.Id)).Should().ContainSingle().Which.ProviderKey.Should().Be("4242");
+
+        // The cookie really opens the app.
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/");
+        request.Headers.Add("Cookie", session.Split(';')[0]);
+        (await app.CreatePlainClient().SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task The_Second_GitHub_Sign_In_Should_Reuse_The_Same_User()
+    {
+        var github = new FakeGitHub();
+        await using var app = WithGitHub(github, "spike");
+
+        await ContinueWithGitHubAsync(app);
+        github.Login = "spike-renamed"; // off the list now, but the link is by numeric id
+        var (location, session) = await ContinueWithGitHubAsync(app);
+
+        location.Should().Be("/");
+        session.Should().NotBeNull();
+        var user = (await UsersAsync(app)).Should().ContainSingle("no duplicate on the second sign-in").Subject;
+        (await LinksAsync(app, user.Id)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_GitHub_Login_Off_The_List_Should_Be_Refused()
+    {
+        await using var app = WithGitHub(new FakeGitHub { Login = "vicious" }, "spike");
+
+        var (location, session) = await ContinueWithGitHubAsync(app);
+
+        location.Should().Be("/login?externo=nao-conectado&provedor=github");
+        session.Should().BeNull();
+        (await UsersAsync(app)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_Unverified_GitHub_Email_Should_Be_Refused()
+    {
+        await using var app = WithGitHub(new FakeGitHub { EmailVerified = false }, "spike");
+
+        var (location, session) = await ContinueWithGitHubAsync(app);
+
+        location.Should().Be("/login?externo=nao-verificado&provedor=github");
+        session.Should().BeNull();
+        (await UsersAsync(app)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_Email_That_Already_Has_A_User_Should_Be_Refused_Not_Merged()
+    {
+        await using var app = WithGitHub(new FakeGitHub { Email = "Cowboy@Bebop.dev" }, "spike");
+        await app.SeedUserAsync("cowboy@bebop.dev");
+
+        var (location, session) = await ContinueWithGitHubAsync(app);
+
+        location.Should().Be("/login?externo=email-em-uso&provedor=github");
+        session.Should().BeNull();
+        var existing = (await UsersAsync(app)).Should().ContainSingle().Subject;
+        (await LinksAsync(app, existing.Id)).Should().BeEmpty();
+
+        var html = Html.Text(await app.CreatePlainClient().GetStringAsync(location));
+        html.Should().Contain("Já existe um usuário com o e-mail desta conta do GitHub");
+    }
+
+    [Fact]
+    public async Task Without_An_Allow_List_An_Unlinked_GitHub_Login_Should_Be_Refused_As_Before()
+    {
+        await using var app = WithGitHub(new FakeGitHub(), allowedLogins: null);
+
+        var (location, session) = await ContinueWithGitHubAsync(app);
+
+        location.Should().Be("/login?externo=nao-conectado&provedor=github");
+        session.Should().BeNull();
+        (await UsersAsync(app)).Should().BeEmpty();
+        Html.Text(await app.CreatePlainClient().GetStringAsync(location))
+            .Should().Contain("Esta conta do GitHub não está conectada a nenhum usuário");
+    }
+
+    [Fact]
+    public async Task The_Provider_Buttons_Should_Sit_Inside_The_Login_Card()
+    {
+        await using var app = WithProviders();
+
+        var html = await app.CreatePlainClient().GetStringAsync("/login");
+
+        // One card holds the password form and, after "Embarcar", the provider buttons.
+        System.Text.RegularExpressions.Regex.Matches(html, "class=\"auth-card[\" ]").Should().ContainSingle(
+            "the provider buttons are not a second card beside the first");
+        var card = html.IndexOf("class=\"auth-card\"", StringComparison.Ordinal);
+        var embark = html.IndexOf(">Embarcar</button>", StringComparison.Ordinal);
+        var github = html.IndexOf("Continuar com GitHub", StringComparison.Ordinal);
+        card.Should().BeLessThan(embark);
+        embark.Should().BeLessThan(github);
+    }
 
     [Fact]
     public async Task Without_Keys_No_Provider_Button_Should_Show()

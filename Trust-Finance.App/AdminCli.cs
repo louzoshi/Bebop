@@ -72,7 +72,8 @@ public static class AdminCli
                 {
                     var external = string.Join(", ", links.Where(l => l.UserId == u.Id).Select(l => $"{l.Provider} ({l.Email})"));
                     var flags = new List<string>();
-                    if (u.IsPasswordless) flags.Add("sem senha (conta local da demo)");
+                    if (u.IsPasswordless)
+                        flags.Add(external.Length > 0 ? "sem senha (entra pelo provedor)" : "sem senha (conta local da demo)");
                     if (u.LockedOutUntil is { } until && until > DateTimeOffset.UtcNow) flags.Add($"bloqueado até {until.ToLocalTime():dd/MM HH:mm}");
                     if (external.Length > 0) flags.Add($"conectado: {external}");
                     output.WriteLine($"{u.Id,3}  {u.Email,-35} {u.Name}{(flags.Count > 0 ? "  · " + string.Join(" · ", flags) : "")}");

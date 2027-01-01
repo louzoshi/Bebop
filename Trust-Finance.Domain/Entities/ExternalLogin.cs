@@ -5,9 +5,10 @@ namespace TrustFinance.Domain.Entities;
 /// <summary>
 /// A Google or GitHub identity tied to a user, so "Continuar com Google" can sign them in.
 ///
-/// Created only from "Meu perfil", by someone already signed in: an identity nobody linked
-/// never opens an account, and never creates one. That is what keeps a stranger's Google
-/// account — or a typo-squatted email — from walking in.
+/// Created from "Meu perfil", by someone already signed in, or — for GitHub only — by the
+/// first sign-in of a username the owner listed in <c>Auth:GitHub:AllowedLogins</c>. Any
+/// other identity nobody linked never opens an account, and never creates one. That is what
+/// keeps a stranger's Google account — or a typo-squatted email — from walking in.
 /// </summary>
 public class ExternalLogin : Notifiable, IAuditable
 {

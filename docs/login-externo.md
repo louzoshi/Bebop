@@ -7,7 +7,8 @@ Cada provedor leva uns 5 minutos. Você pode configurar só um.
 
 - **Você entra uma vez e fica logado 7 dias.** O prazo é fixo: usar o app não estica a sessão. A sessão sobrevive a fechar a janela e a reiniciar o laptop.
 - **Depois de logado, nada depende de internet.** O app roda no seu laptop e confere a sessão localmente. Só o momento do login com Google/GitHub precisa de internet.
-- **Ninguém cria conta pelo Google/GitHub.** O botão só funciona para uma conta que **você conectou** em *Meu perfil*, estando logado. Uma conta do Google desconhecida é recusada.
+- **Por padrão, ninguém cria conta pelo Google/GitHub.** O botão só funciona para uma conta que **você conectou** em *Meu perfil*, estando logado. Uma conta do Google desconhecida é recusada.
+- **Exceção opcional, só no GitHub:** os usuários do GitHub que você listar em `Auth__GitHub__AllowedLogins` podem entrar direto, sem o passo de conectar. Veja [Entrar com GitHub sem senha](#entrar-com-github-sem-senha-allowedlogins).
 - **O e-mail precisa estar verificado** no Google/GitHub. Isso é conferido ao conectar e a cada login.
 - **A senha continua valendo.** Ela é o plano B se a sessão vencer num dia sem internet.
 - **As chaves ficam fora do repositório**, em `~/.config/bebop/oauth.env`, que só o seu usuário consegue ler (permissão 600). Sem chave, o botão daquele provedor nem aparece.
@@ -56,6 +57,8 @@ Auth__Google__ClientId=1234567890-abc.apps.googleusercontent.com
 Auth__Google__ClientSecret=GOCSPX-xxxxxxxxxxxxxxxx
 Auth__GitHub__ClientId=Ov23lixxxxxxxxxxxx
 Auth__GitHub__ClientSecret=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+# Opcional: quem pode entrar pelo GitHub sem conectar antes (veja abaixo).
+Auth__GitHub__AllowedLogins=seu-usuario-do-github
 ```
 
 Reinicie o app para ele ler as chaves:
@@ -68,6 +71,9 @@ Se o arquivo não existir, rode `scripts/install-linux.sh` de novo. Ele cria o m
 
 ## 4. Conectar a sua conta (uma vez)
 
+> Vai usar o GitHub e não tem senha? Pule este passo: use `Auth__GitHub__AllowedLogins`
+> (próxima seção).
+
 1. Abra o Bebop e embarque com **e-mail e senha**. Não lembra quais são? Rode
    `bebop-admin usuarios` para ver os e-mails e `bebop-admin senha <email>`
    para definir uma senha nova. O cadastro pela tela fica fechado de propósito.
@@ -78,6 +84,39 @@ Pronto. Na próxima vez que a sessão vencer, é só usar **Continuar com Google
 
 Para desconectar, use o botão **Desconectar** na mesma tela. A senha continua funcionando.
 
+## Entrar com GitHub sem senha (AllowedLogins)
+
+Para quem não tem (ou não quer) senha: liste no `oauth.env` o seu **usuário do GitHub**
+(o nome que aparece em `github.com/<usuário>`; com ou sem `@`, tanto faz). Vários? Separe por
+vírgula. Maiúsculas e minúsculas também tanto faz.
+
+```ini
+Auth__GitHub__AllowedLogins=seu-usuario-do-github
+```
+
+Depois, `systemctl --user restart bebop` e **Continuar com GitHub** na tela de login.
+
+O que acontece:
+
+- **Primeiro login:** o Bebop cria um **usuário novo**, com o nome = seu usuário do GitHub e o
+  e-mail = o e-mail principal **verificado** do GitHub, **sem senha**, e já entra (sessão de 7 dias,
+  como qualquer login). Ele começa vazio: não é juntado a nenhum usuário que já exista.
+- **Próximos logins:** entra no mesmo usuário. O vínculo é pelo **número interno** da conta do
+  GitHub, não pelo nome, então trocar o nome de usuário no GitHub não cria outro usuário.
+- **Recusado** quando: o usuário do GitHub não está na lista (mensagem de sempre: "não está
+  conectada a nenhum usuário"); o e-mail não está verificado no GitHub; ou **já existe** um
+  usuário no Bebop com aquele e-mail. Nesse último caso o Bebop **não** junta as contas sozinho
+  (seria um jeito de tomar a conta de alguém). Se o usuário é seu: dê uma senha a ele com
+  `bebop-admin senha <email>`, entre e conecte o GitHub em *Meu perfil* (passo 4).
+- **Google não tem essa opção.** Continua só com contas conectadas em *Meu perfil*.
+- **Lista vazia ou linha ausente:** tudo como antes, ninguém entra sem ter conectado.
+- O usuário criado assim não tem senha. Se quiser um plano B para dias sem internet, defina
+  uma com `bebop-admin senha <email>`. Em *Meu perfil*, a parte de senha mostra esse comando.
+- **Não dá para desconectar o GitHub de um usuário sem senha** se ele for a única forma de
+  entrar (você ficaria trancado fora dos seus dados). Defina uma senha antes, ou conecte também o Google.
+- O instalador não mexe num `oauth.env` que já existe (ele guarda segredos). Se faltar a linha
+  `Auth__GitHub__AllowedLogins`, ele só avisa na saída; acrescente-a à mão.
+
 ## Problemas comuns
 
 | Mensagem / sintoma | O que fazer |
@@ -86,6 +125,8 @@ Para desconectar, use o botão **Desconectar** na mesma tela. A senha continua f
 | Google: `redirect_uri_mismatch` | O URI cadastrado precisa ser exatamente `http://localhost:5062/signin-google`. |
 | Google: "acesso bloqueado / app não verificado" | Adicione o seu Gmail em *Usuários de teste* na tela de consentimento. |
 | "Esta conta do Google não está conectada a nenhum usuário" | Entre com senha e conecte em *Meu perfil* (passo 4). |
+| "Esta conta do GitHub não está conectada a nenhum usuário" | Conecte em *Meu perfil* (passo 4) ou ponha seu usuário do GitHub em `Auth__GitHub__AllowedLogins` e reinicie o app. |
+| "Já existe um usuário com o e-mail desta conta do GitHub" | Esse e-mail já é de um usuário do Bebop. Dê uma senha a ele (`bebop-admin senha <email>`), entre e conecte o GitHub em *Meu perfil*. |
 | "O e-mail desta conta… não está verificado" | Verifique o e-mail no Google/GitHub e tente de novo. |
 | Abriu por `127.0.0.1` e a sessão "sumiu", ou deu erro de retorno | Use `http://localhost:5062`: são sites diferentes para o navegador. |
 | Esqueceu a senha | No terminal: `bebop-admin senha seu@email.com` (pede a senha nova sem mostrar). |

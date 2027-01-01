@@ -63,13 +63,20 @@ else
     <section class="card">
         <h2 class="card-title">Entrar com Google ou GitHub</h2>
         <p class="card-subtitle">
-            Conecte uma conta para entrar com um clique. A senha continua valendo — é o plano B
-            se a internet cair quando a sessão de 7 dias vencer.
+            @if (_passwordless)
+            {
+                @:Conecte uma conta para entrar com um clique.
+            }
+            else
+            {
+                @:Conecte uma conta para entrar com um clique. A senha continua valendo — é o plano B
+                @:se a internet cair quando a sessão de 7 dias vencer.
+            }
         </p>
 
         @if (ExternalMessage is not null)
         {
-            <p class="field-hint @(ExternalCode is "conectado" or "desconectado" ? "text-income" : "text-expense")" role="status">@ExternalMessage</p>
+            <p class="field-hint @(ExternalCode is "conectado" or "desconectado" or "desconectado-sem-senha" ? "text-income" : "text-expense")" role="status">@ExternalMessage</p>
         }
 
         @if (Providers.Enabled.Count == 0)
@@ -90,12 +97,20 @@ else
                             <strong>@provider.Label</strong>
                             <span class="text-muted">@(link is null ? "não conectado" : $"{link.Email} · desde {link.LinkedAt.ToLocalTime():dd/MM/yyyy}")</span>
                         </span>
-                        <form method="post" action="@(link is null ? $"conta/conectar/{provider.Slug}" : $"conta/desconectar/{provider.Slug}")" data-enhance="false">
-                            <AntiforgeryToken />
-                            <button type="submit" class="@(link is null ? "btn-soft" : "btn-ghost")">
-                                @(link is null ? $"Conectar {provider.Label}" : "Desconectar")
-                            </button>
-                        </form>
+                        @if (link is not null && _passwordless && _links.Count <= 1)
+                        {
+                            @* The only way into a passwordless account: no button to lock oneself out. *@
+                            <span class="field-hint">Única forma de entrar</span>
+                        }
+                        else
+                        {
+                            <form method="post" action="@(link is null ? $"conta/conectar/{provider.Slug}" : $"conta/desconectar/{provider.Slug}")" data-enhance="false">
+                                <AntiforgeryToken />
+                                <button type="submit" class="@(link is null ? "btn-soft" : "btn-ghost")">
+                                    @(link is null ? $"Conectar {provider.Label}" : "Desconectar")
+                                </button>
+                            </form>
+                        }
                     </div>
                 }
             </div>
@@ -104,6 +119,16 @@ else
 
     <section class="card">
         <h2 class="card-title">Senha</h2>
+    @if (_passwordless)
+    {
+        @* Nothing to change and no current password to prove: the account was opened by GitHub. *@
+        <p class="card-subtitle">
+            Esta conta não tem senha: você entra pelo GitHub. Para ter uma senha (útil se a internet
+            cair quando a sessão vencer), no terminal: <code>bebop-admin senha @_profile.Email</code>
+        </p>
+    }
+    else
+    {
         <p class="card-subtitle">A senha atual é pedida mesmo com a sessão aberta</p>
 
         <EditForm Model="_password" OnValidSubmit="ChangePasswordAsync" class="form-grid">
@@ -132,6 +157,7 @@ else
         </EditForm>
 
         <ErrorList Messages="_passwordErrors" />
+    }
     </section>
 
     <section class="card">
@@ -183,7 +209,11 @@ else
     [SupplyParameterFromQuery(Name = "provedor")]
     public string? ExternalProvider { get; set; }
 
-    private string? ExternalMessage => ExternalAuth.MessageFor(ExternalCode, ExternalProvider, Providers);
+    private string? ExternalMessage => ExternalCode == "ultimo-acesso"
+        ? ExternalLoginService.LastWayInMessage(Providers.BySlug(ExternalProvider)?.Label ?? "provedor", _profile.Email)
+        : ExternalAuth.MessageFor(ExternalCode, ExternalProvider, Providers);
+
+    private bool _passwordless;
 
     private List<string> _profileErrors = [];
     private List<string> _passwordErrors = [];
@@ -203,7 +233,10 @@ else
         _userId = await CurrentUser.IdAsync();
 
         if (await Accounts.GetByIdAsync(_userId) is { } user)
+        {
             _profile = new ProfileForm { Name = user.Name, Email = user.Email };
+            _passwordless = user.IsPasswordless;
+        }
 
         _loading = false;
     }

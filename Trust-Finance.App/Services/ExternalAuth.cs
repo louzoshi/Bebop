@@ -29,7 +29,10 @@ public sealed class ExternalProviders(IReadOnlyList<ExternalProvider> enabled)
         Enabled.FirstOrDefault(p => p.Scheme == scheme);
 }
 
-/// <summary>Google and GitHub sign-in, wired so that nothing about it can create an account.</summary>
+/// <summary>
+/// Google and GitHub sign-in, wired so that nothing about it can create an account — except
+/// the first GitHub sign-in of a username on <c>Auth:GitHub:AllowedLogins</c>.
+/// </summary>
 public static class ExternalAuth
 {
     /// <summary>Holds the provider's answer for the few seconds between its callback and ours.</summary>
@@ -80,6 +83,10 @@ public static class ExternalAuth
                 options.ClientId = githubId;
                 options.ClientSecret = githubSecret;
                 options.Scope.Add("user:email");
+                // The handler already maps "id" to NameIdentifier (the stable key links are
+                // stored under) and "login" to Name. The username gets a claim of its own so
+                // the sign-up allow list never reads a display name by mistake.
+                options.ClaimActions.MapJsonKey(ExternalIdentity.LoginClaim, "login");
                 options.Events.OnCreatingTicket = GitHubVerifiedEmailAsync;
                 options.Events.OnRemoteFailure = RemoteFailure;
             });
@@ -183,12 +190,18 @@ public static class ExternalAuth
             if (providers.BySlug(provider) is not { } p)
                 return Results.NotFound();
 
-            await logins.UnlinkAsync(http.User.GetUserId(), p.Scheme);
+            // A passwordless account's only link is refused: the page hides the button, this
+            // covers a hand-made post.
+            if ((await logins.UnlinkAsync(http.User.GetUserId(), p.Scheme)).Failed)
+                return Results.LocalRedirect($"/perfil?externo=ultimo-acesso&provedor={p.Slug}");
 
             // Unlinking rotated the stamp, which ends this session too. Hand this browser a
             // fresh cookie that keeps the expiry it already had — no free extra week.
             await ReissueAsync(http, accounts, clock);
-            return Results.LocalRedirect("/perfil?externo=desconectado");
+
+            // "The password still works" only for an account that has one.
+            var passwordless = (await accounts.GetByIdAsync(http.User.GetUserId()))?.IsPasswordless == true;
+            return Results.LocalRedirect(passwordless ? "/perfil?externo=desconectado-sem-senha" : "/perfil?externo=desconectado");
         }).RequireAuthorization().DisableAntiforgery();
 
         // "Sair de todos os dispositivos": new stamp, this browser signed out as well.
@@ -303,6 +316,7 @@ public static class ExternalAuth
         ExternalOutcome.AlreadyLinkedHere => "ja-conectado",
         ExternalOutcome.LinkedElsewhere => "outro-usuario",
         ExternalOutcome.ProviderTaken => "ja-tem",
+        ExternalOutcome.EmailInUse => "email-em-uso",
         _ => "falhou"
     };
 
@@ -318,7 +332,10 @@ public static class ExternalAuth
             "ja-conectado" => ExternalLoginService.Message(ExternalOutcome.AlreadyLinkedHere, label),
             "outro-usuario" => ExternalLoginService.Message(ExternalOutcome.LinkedElsewhere, label),
             "ja-tem" => ExternalLoginService.Message(ExternalOutcome.ProviderTaken, label),
+            "email-em-uso" => ExternalLoginService.Message(ExternalOutcome.EmailInUse, label),
             "desconectado" => "Conta desconectada. O login com e-mail e senha continua funcionando.",
+            "desconectado-sem-senha" => "Conta desconectada.",
+            "ultimo-acesso" => ExternalLoginService.LastWayInMessage(label, "<seu e-mail>"),
             "cancelado" => "Login cancelado.",
             "ate-logo" => "See you, space cowboy…",
             "sessoes-encerradas" => "Todas as sessões foram encerradas, inclusive esta. Entre de novo.",

@@ -273,9 +273,18 @@ Auth__Google__ClientId=
 Auth__Google__ClientSecret=
 Auth__GitHub__ClientId=
 Auth__GitHub__ClientSecret=
+# Usuários do GitHub (o @ do perfil, sem o @) que podem entrar sem conectar antes em
+# Meu perfil: no primeiro login vira um usuário novo, sem senha. Separe por vírgula.
+# Em branco: só entra quem já foi conectado em Meu perfil.
+Auth__GitHub__AllowedLogins=
 OAUTH
   )
   say "Modelo das chaves de login criado: $OAUTH_ENV"
+elif ! grep -q '^[[:space:]]*#\?[[:space:]]*Auth__GitHub__AllowedLogins=' "$OAUTH_ENV"; then
+  # An existing file is never edited (it holds secrets): only point out the new setting.
+  say "Aviso: $OAUTH_ENV não tem a linha Auth__GitHub__AllowedLogins."
+  say "  Para entrar pelo GitHub sem senha, acrescente: Auth__GitHub__AllowedLogins=<seu usuário do GitHub>"
+  say "  (detalhes em docs/login-externo.md). Em branco ou sem a linha, nada muda."
 fi
 chmod 600 "$OAUTH_ENV"
 

@@ -25,6 +25,9 @@ public class TrustFinanceApp : WebApplicationFactory<Program>, IAsyncLifetime
     /// <summary>Sign-up is closed by default, as in production; tests that register open it.</summary>
     public bool AllowRegistration { get; init; }
 
+    /// <summary>When set, the GitHub handler talks to this instead of the network.</summary>
+    public FakeGitHub? GitHub { get; init; }
+
     /// <summary>Replaces the startup data-folder notice, to check how the layout shows it.</summary>
     public string? DataFolderNotice { get; init; }
 
@@ -40,6 +43,11 @@ public class TrustFinanceApp : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Auth:AllowRegistration", AllowRegistration ? "true" : "false");
         foreach (var (key, value) in Settings)
             builder.UseSetting(key, value);
+
+        if (GitHub is { } github)
+            builder.ConfigureTestServices(services => services.Configure<AspNet.Security.OAuth.GitHub.GitHubAuthenticationOptions>(
+                AspNet.Security.OAuth.GitHub.GitHubAuthenticationDefaults.AuthenticationScheme,
+                options => options.BackchannelHttpHandler = github));
 
         if (DataFolderNotice is not null)
             builder.ConfigureTestServices(services => services.AddSingleton(new DataFolderNotice(DataFolderNotice)));

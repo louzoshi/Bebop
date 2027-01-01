@@ -139,7 +139,7 @@ public class SecurityStampTests : IDisposable
     [Fact]
     public async Task Disconnecting_A_Provider_Should_End_Sessions()
     {
-        var logins = new ExternalLoginService(_db, TimeProvider.System);
+        var logins = new ExternalLoginService(_db, TimeProvider.System, ExternalSignUpPolicy.None);
         await logins.LinkAsync(_db.Ada, new ExternalIdentity("Google", "g-1", "ada@gmail.com", true, "Ada"));
         var session = await SessionFor(_db.Ada);
 

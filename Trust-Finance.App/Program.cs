@@ -160,6 +160,8 @@ var authentication = builder.Services
 // on an installed app). Without keys the provider is not registered and its button never shows.
 builder.Services.AddSingleton(ExternalAuth.Register(authentication, builder.Configuration));
 builder.Services.AddScoped<ExternalLoginService>();
+// GitHub usernames whose first sign-in opens their own account; empty means nobody.
+builder.Services.AddSingleton(ExternalSignUpPolicy.FromConfiguration(builder.Configuration));
 var registration = new RegistrationPolicy(builder.Configuration.GetValue("Auth:AllowRegistration", false));
 builder.Services.AddSingleton(registration);
 
